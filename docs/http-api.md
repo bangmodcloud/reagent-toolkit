@@ -21,62 +21,110 @@ Declare the API once:
 
 (defapi :account
   {:base-url "https://api.example.com"}
-  {:get     {:method :get :uri "/api/account/me" :response-format :json}
-   :changes {:method :sse :uri "/api/account/me"}})
+  {:get             {:method :get :uri "/api/account/me" :response-format :json}
+   :changes         {:method :sse :uri "/api/account/me"}            ; the same URI, live
+   :history-changes {:method :sse :uri "/api/account/me/history"}})
 ```
+
+Require this namespace from the app's entry point. `execute` throws "Endpoint not found" for an
+API whose `defapi` has not run.
 
 ### In a reagent component
 
-`execute` fires the request and returns the endpoint's reaction. Call it where a form-2
-component sets up — it runs once on mount — and deref in the render fn:
+`execute` the endpoint in `r/with-let`, then deref what it returns. That is the whole pattern,
+and it is the same for an HTTP request and a live stream:
 
 ```clojure
 (ns myapp.feature.account.view
   (:require [bangmod.http-api.core :as http-api]
             [reagent.core :as r]))
 
-(defn account-card []
-  (let [account (http-api/execute :account :get)]   ; request fires once, here
-    (fn []
-      (if-let [acct (:data @account)]
-        [:div (:name acct)]
-        [:div "Loading..."]))))
+(defn account-page []
+  (r/with-let [account        (http-api/execute :account :get)               ; HTTP GET
+               account-stream (http-api/execute :account :history-changes)]  ; SSE
+    [:div
+     [:h1 (:name (:data @account))]
+     [:p "Entries: " (count (:entries (:data @account-stream)))]]
+    (finally (http-api/unsubscribe! account)                                 ; no-op: a request
+             (http-api/unsubscribe! account-stream))))                       ; closes the stream
 ```
 
-The reaction holds `nil` until the first response, then `{:success? true :data <parsed
-body>}`; after a failed call it keeps the last good `:data`, flips `:success?` to `false` and
-adds `:error <cljs-ajax error map>`. It is the endpoint's shared slot, so any other call
-against `:account/:get` updates it too — and re-rendering never re-fires it, because the
-call sits outside the render fn. The slot holds the answer to the latest request sent to the
-endpoint: an answer to an earlier request never replaces it, whichever order the answers
-arrive in (see Gotchas).
+The bindings run once, when the component mounts: one request goes out and one stream opens.
+`(:data @x)` is the latest body, or the stream's latest frame (one SSE message, its data parsed
+as JSON), and the component re-renders when it changes. There is nothing to copy into an atom or
+into app-db. Do not call `execute` in a render body outside `r/with-let`: it would fire again on
+every render.
 
-On an `:sse` endpoint `execute` opens the stream instead and returns the subscription handle.
-A stream has to be closed when the component goes, so open it in `r/with-let` and close it in
-the `finally`. Make this your default for rendering a stream:
+`unsubscribe!` closes a stream and does nothing to a request, so the `finally` can take whatever
+`execute` returned.
+
+`:data` is the latest frame only; frames are not added up. Each frame must therefore carry
+everything the screen shows. For a list that grows, have the server send the list, not the new
+entry.
+
+Besides `:data`, the map in `@x` says how things stand:
+
+| | Request | `:sse` stream |
+| --- | --- | --- |
+| nothing received yet | `nil` | `{:sse? true :connected? false :data nil :message-count 0 :error nil}` |
+| received | `{:success? true :data <parsed body>}` | `:connected? true`, `:data <latest frame>`, `:message-count n` |
+| failed | `:success? false`, `:error <cljs-ajax error map>`; the last good `:data` stays | `:connected? false`, `:error <message>`; the last `:data` stays |
+
+So loading, failure and connection status need no callback. Check them in this order:
 
 ```clojure
 (defn account-live []
-  (r/with-let [frame (r/atom nil)                           ; the latest frame of *this* stream
-               live  (http-api/execute :account :changes    ; opens once, here
-                                       {:on-message #(reset! frame %)})]
-    (if-let [acct @frame]
-      [:div (:name acct)
-       (when-not (:connected? @live) [:span "reconnecting…"])]
-      [:div "Loading..."])
+  (r/with-let [live (http-api/execute :account :changes)]
+    (let [{:keys [data error connected?]} @live]
+      (cond
+        data  [:div (:name data)
+               (when-not connected? [:span "reconnecting…"])]
+        error [:div "Could not load the account: " error]
+        :else [:div "Loading..."]))
     (finally (http-api/unsubscribe! live))))
 ```
 
-The handle derefs to `{:sse? true :connected? bool :data <latest frame> :message-count n
-:error <message or nil>}`, so `(:data @live)` is a frame too, but not necessarily one from this
-stream. It reads the endpoint's shared slot, and closing a stream does not clear that. When
-Alice logs out and Bob logs in without a page reload, Bob's new stream derefs to Alice's last
-frame until his own first frame arrives. `frame` starts empty on every mount and only this
-stream writes to it, so Bob sees "Loading..." instead. See
-[Switching id or user](#switching-id-or-user).
+Without the `error` branch, a load that fails says "Loading..." for as long as it keeps failing.
+A stream's `:error` is a string, and the library reconnects by itself, except after
+`"unauthorized"` (see [Reconnecting](#reconnecting)). A request is not sent again, and its
+`:error` is a map: show `(get-in error [:response :message])` if your server sends one, with a
+text of your own for when there was no response at all.
 
-`unsubscribe!` on anything that isn't a subscription is a no-op, so the `finally` line is the
-same whichever method the endpoint has.
+### One component per id
+
+`r/with-let` opens the stream once per mount. Give a component that shows one id a `:key`, so
+that a new id is a new mount, with a stream of its own:
+
+```clojure
+(defapi :project {:base-url "https://api.example.com"}
+  {:changes {:method :sse :uri "/api/projects/:id"}})
+
+(defn project-live [id]
+  (r/with-let [project (http-api/execute :project :changes {:path-params {:id id}})]
+    (let [{:keys [data error]} @project]
+      (cond
+        data  [:h1 (:name data)]
+        error [:div "Could not load the project: " error]
+        :else [:div "Loading..."]))
+    (finally (http-api/unsubscribe! project))))
+
+(defn project-page [id]
+  ^{:key id} [project-live id])
+```
+
+Every stream has its own state. The new id starts at "Loading...", never at the old id's data,
+and two ids can be on screen at the same time. The same goes for a change of user: key by user
+id if the component stays mounted across a login.
+
+**A `:key` is not enough for a request endpoint.** It has one slot, shared by every call to it,
+and the slot keeps the last answer, or the last `:error`, while a new request is in flight:
+`execute` for id 2 derefs to id 1's body until id 2 answers. When one request endpoint serves
+several ids or users, either read it as an `:sse` stream, or render an answer only if it is the
+one you asked for:
+
+```clojure
+(when (= (str id) (str (:id (:data @project)))) ...)   ; a route's id is a string, JSON's may be a number
+```
 
 ### Auth
 
@@ -89,9 +137,10 @@ Attach a token to every request automatically, once at boot:
 By default it goes out as `Authorization: Bearer <token>` (a call that sets its own
 `:authorization` header keeps it). SSE streams are authenticated the same way — the same
 header, re-read on every (re)open — so the server authenticates a stream route exactly like
-any other route; the token is never put in a stream's URL. If your API wants the token
-somewhere else, register an injector — a function over the finished request map, called
-whenever the provider returned a token (streams go through it too):
+any other route, and the token is not in the URL. Cross-origin, the server's CORS policy must
+allow the `Authorization` request header, and `Last-Event-ID` once a stream sends ids. If your
+API wants the token somewhere else, register an injector — a function over the finished request
+map, called whenever the provider returned a token (streams go through it too):
 
 ```clojure
 (http-api/set-auth-token-injector!
@@ -112,10 +161,26 @@ Two kinds of 401 get a hook, so the auth feature owns them and no loader has to:
 ```
 
 The library only tells the two apart; what a lapsed session *means* stays in your handler.
-The caller still receives the 401 either way, so its own error branch renders as it would
-have. Both hooks apply to SSE streams too: a stream refused with `token-stale` reloads and
-re-opens, and a stream refused with any other 401 calls the unauthorized handler once and
-stays closed (see [Reconnecting](#reconnecting)).
+After a session-over 401 the caller still receives the result, so its own error branch renders as
+it would have. After a `token-stale` one it receives only the retry's result. Both hooks apply to
+SSE streams too: a stream refused with `token-stale` reloads and re-opens, and a stream refused
+with any other 401 calls the unauthorized handler once and stays closed (see
+[Reconnecting](#reconnecting)).
+
+Four things to get right:
+
+- **The token-stale handler's channel must complete, also when the reload fails.** Every stale
+  request waits for that one reload. A handler that throws, or a channel that never delivers or
+  closes, leaves them all waiting, and so does a refresh request that is itself answered
+  `token-stale`. A JS promise is not waited for: return a channel.
+- **Register the token-stale handler if your server sends `token-stale`.** Without one, a
+  request's 401 is delivered like any other failure, but a stream keeps re-opening with the same
+  token on the backoff, with no `:error` and no `:on-error`.
+- **A request recognises `token-stale` only in a parsed body**, so in the default
+  `:response-format :json`. On a `:text` or `:raw` endpoint the same 401 counts as the session
+  being over.
+- **The unauthorized handler also runs for the login request.** If wrong credentials answer 401,
+  the handler must be harmless there.
 
 ## API reference
 
@@ -124,16 +189,16 @@ stays closed (see [Reconnecting](#reconnecting)).
 | Function | Description |
 | --- | --- |
 | `(defapi api-name options endpoints-spec)` | Declares one named REST/SSE API. `options` is `{:base-url "..."}`. `endpoints-spec` is `endpoint-name -> spec` — see below. |
-| `(execute api-name endpoint-name opts?)` | Request endpoint: fires it, returns the endpoint's reaction (`raw-execute` + `get-data-reaction`), `opts` as for `raw-execute`. `:sse` endpoint: opens the stream, returns the subscription handle, `opts` as for `subscribe`. Either way `(:data @x)` is the latest body/frame in the endpoint's shared slot, whichever call or stream put it there. |
-| `(raw-execute api-name endpoint-name opts?)` | Fires one request, returns a channel with `{:success? bool :data ...}`. `opts`: `:path-params` (fills `:param` in the URI), `:params` (query/body), `:body` (a prebuilt body sent as-is — a `js/FormData` for multipart; wins over `:params` and `:request-format`), `:headers` (overrides the auto-injected token for that call). The channel always delivers this request's own result, even when a later request has superseded it for the slot. The reaction/re-frame slot holds the answer to the latest request sent to the endpoint, and keeps the last successful `:data` across failures — a failed latest call sets `:success? false` and puts the failure under `:error` there. |
-| `(subscribe api-name endpoint-name opts?)` | Opens a live subscription against an `:sse` endpoint, returns a handle that derefs to `{:sse? true :connected? bool :data <latest frame> :message-count n :error msg-or-nil}`. `opts`: `:path-params`, `:params` (query parameters), `:on-open` (0-arg, on every connection including the first — see Gotchas), `:on-message` (1-arg, parsed frame data), `:on-error` (1-arg, message string), `:events` (extra named SSE event types delivered to `:on-message`, default `["changed"]` — unnamed frames always arrive). |
-| `(unsubscribe! handle)` | Closes the connection, cancels any pending reconnect. Safe on an already-closed handle; a no-op on anything that isn't a subscription (a plain-request reaction, `nil`), so a component can pass whatever `execute` returned. |
+| `(execute api-name endpoint-name opts?)` | Request endpoint: fires it, returns the endpoint's reaction (`raw-execute` + `get-data-reaction`), `opts` as for `raw-execute`. `:sse` endpoint: opens the stream, returns the subscription handle, `opts` as for `subscribe`. Either way, deref it in a component: `(:data @x)` is the latest body/frame. |
+| `(raw-execute api-name endpoint-name opts?)` | Fires one request, returns a channel with `{:success? bool :data ...}`. `opts`: `:path-params` (fills `:param` in the URI), `:params` (query/body), `:body` (a prebuilt body sent as-is — a `js/FormData` for multipart; wins over `:params` and `:request-format`), `:headers` (an `:authorization` here replaces the auto-injected token for that call). The channel always delivers this request's own result, even when a later request has superseded it for the slot. The reaction/re-frame slot holds the answer to the latest request sent to the endpoint, and keeps the last successful `:data` across failures — a failed latest call sets `:success? false` and puts the failure under `:error` there. |
+| `(subscribe api-name endpoint-name opts?)` | Opens a live subscription against an `:sse` endpoint, returns a handle that derefs to this stream's own state, `{:sse? true :connected? bool :data <latest frame> :message-count n :error msg-or-nil}`. `opts`: `:path-params`, `:params` (query parameters), `:on-open` (0-arg, on every connection including the first), `:on-message` (1-arg, parsed frame data), `:on-error` (1-arg, message string), `:events` (the named SSE event types to deliver, default `["changed"]`; a list you pass replaces it, and unnamed frames always arrive). |
+| `(unsubscribe! handle)` | Closes the connection, cancels any pending reconnect, and takes the stream out of the endpoint's slot. The handle keeps its last state. Safe on an already-closed handle; a no-op on anything that isn't a subscription (a plain-request reaction, `nil`), so a component can pass whatever `execute` returned. |
 | `(set-auth-token-provider! f)` | Registers a 0-arg fn returning the access token (or `nil`); whenever it returns one, the injector puts it on the request. Read fresh on every attempt, so a retry after a token reload — or a stream's re-open — carries the new token. SSE streams are authenticated the same way (by default the `Authorization` header). |
 | `(set-auth-token-injector! f)` | Registers `(fn [request token] -> request)` — how the token goes onto the cljs-ajax request map (`:uri :method :params :headers ...`). Default `bangmod.http-api.auth/bearer-injector`: `Authorization: Bearer <token>` unless the call set `:authorization` itself. `nil` restores the default. SSE streams go through it too, with a `{:uri :method :params :headers :with-credentials}` map. |
-| `(set-token-stale-handler! f)` | Registers a 0-arg fn returning a channel, called when a 401 carries `{:reason "token-stale"}`. The library waits for one take from that channel, which completes when the channel delivers a value (any value; it is ignored) or closes, then retries the request exactly once. Concurrent stale requests share one reload. No handler registered ⇒ the 401 passes through unchanged. An SSE stream refused as `token-stale` reloads through it, then re-opens. |
+| `(set-token-stale-handler! f)` | Registers a 0-arg fn returning a channel, called when a 401 carries `{:reason "token-stale"}`. The library waits for one take from that channel, which completes when the channel delivers a value (any value; it is ignored) or closes, then retries the request exactly once. Concurrent stale requests share one reload. No handler registered ⇒ a request's 401 passes through unchanged. An SSE stream refused as `token-stale` reloads through it, then re-opens. See [Auth](#auth). |
 | `(set-unauthorized-handler! f)` | Registers a 1-arg fn called with the failed result when a request comes back 401 for any reason other than `token-stale` — the session is over, not merely out of date. Runs once per such response, beside delivering the result to the caller. Also called once for an SSE stream refused with such a 401, which is then not re-opened. No handler registered ⇒ the 401 passes through unchanged. |
-| `(init)` | Wires re-frame integration: every response/SSE update mirrors into `[:_http-api :data]` in the app-db. Optional — `execute`/`raw-execute`/`subscribe`/`get-data-reaction` work without it. |
-| `(get-data-reaction api-name endpoint-name)` | Reagent reaction over an endpoint's stored slot, without firing anything: `@(http-api/get-data-reaction :account :get)`. `nil` before the first response. Holds the answer to the latest request sent to the endpoint; an answer to an earlier request never replaces it. Throws if the endpoint was never declared. |
+| `(init)` | Wires re-frame integration: every endpoint's slot is mirrored at `[:_http-api :data api-name endpoint-name]` in the app-db. Optional — `execute`/`raw-execute`/`subscribe`/`get-data-reaction` work without it. |
+| `(get-data-reaction api-name endpoint-name)` | Reagent reaction over an endpoint's slot, without firing anything: `@(http-api/get-data-reaction :account :get)`. A request endpoint's slot holds the answer to the latest request sent to it (an answer to an earlier request never replaces it) and is `nil` before the first one. An `:sse` endpoint's slot shows the newest stream still open on it, and is `nil` when none is ([details](#a-component-without-the-handle)). Throws if the endpoint was never declared. |
 
 `bangmod.http-api.retry`: the pure decision functions behind the two 401 hooks and the SSE
 reconnect. They are public and safe to call, and they load without ajax or a browser, so you
@@ -150,14 +215,20 @@ can unit test them under `:node-test`.
 
 `endpoints-spec` per-endpoint keys:
 
-- `:method` — `:get`, `:post`, `:put`, `:patch`, `:delete`, or `:sse` (opened with
-  `subscribe` or `execute`, never `raw-execute`; `:request-format`/`:response-format`/`:timeout` don't apply).
+- `:method` — `:get` (the default), `:post`, `:put`, `:patch`, `:delete`, or `:sse` (opened with
+  `execute` or `subscribe`, never `raw-execute`; `:request-format`/`:response-format`/`:timeout` don't apply).
 - `:uri` — path, may contain `:param` placeholders (`"/api/leaves/:id"`); substituted
   values are percent-encoded.
 - `:with-credentials` — `true` to send cookies on cross-origin requests.
-- `:request-format` — `:json`, `:url`, `:transit`, `:raw`.
-- `:response-format` — `:json`, `:text`, `:transit`, `:raw`.
+- `:request-format` — `:json`, `:url`, `:transit`, `:raw`. Required for every method but `:get`,
+  a `:delete` without parameters included, unless the call passes `:body`; without it the call
+  throws.
+- `:response-format` — `:json` (the default), `:text`, `:transit`, `:raw`. With `:json`, a `200`
+  with an empty body cannot be parsed and counts as a failure: answer `204` (a success, with
+  `:data nil`) or declare `:text`.
 - `:timeout` — ms, default `10000`.
+
+`:_options` is reserved and cannot be an endpoint name.
 
 ## `raw-execute`: the request as a value
 
@@ -179,35 +250,41 @@ A command is the typical case. Declare it as an endpoint of its own, next to the
                 :request-format :json :response-format :json}})
 ```
 
-Then send it and branch on its own result:
+One function for the whole app turns a request into its outcome, a promise of `nil` or an error
+message:
 
 ```clojure
-(ns myapp.feature.account.command
-  (:require [cljs.core.async :as a]
+(ns myapp.api.submit
+  (:require [clojure.core.async :as a]
             [bangmod.http-api.core :as http-api]))
 
-(defn set-auto-renew!
-  "Sends the command, then calls `on-done` with nil on success or an error message."
-  [enabled? on-done]
-  (a/go
-    (let [{:keys [success? data]} (a/<! (http-api/raw-execute :account :auto-renew
-                                                              {:params {:enabled enabled?}}))]
-      (if success?
-        (on-done nil)
-        (on-done (or (get-in data [:response :message]) "Could not update auto-renew."))))))
+(defn submit-request
+  "Fires the request. A promise of nil on success, of an error message on failure."
+  [api endpoint opts]
+  (js/Promise.
+    (fn [resolve _]
+      (a/take! (http-api/raw-execute api endpoint opts)
+               (fn [{:keys [success? data]}]
+                 (resolve (when-not success?
+                            (or (get-in data [:response :message]) "Request failed"))))))))
 ```
 
-(When the command is a form, the same branch becomes the promise its submission body
-dispatches — see [Submitting](form.md#submitting).)
+Keep the fallback message: a network failure has no `:response`, and a bare `nil` would report
+success. That promise is what a [form submission](form.md#submitting) dispatches:
 
-For a request endpoint, `execute` is exactly `raw-execute` followed by `get-data-reaction`,
-so `raw-execute` updates the endpoint's reaction slot too: the command's answer also lands in
-`@(http-api/get-data-reaction :account :auto-renew)`, for every component bound to it. The
-slot follows the same latest-request-wins rule as any other — send the command twice and it
-holds the answer to the second, even if the first answers last. The channel always delivers
-its own request's result, superseded or not, which is why the branch above reads the channel
-and not the slot. A command writes only its own endpoint's slot: `:get` and `:changes` keep
-what they hold until an answer or a frame of their own arrives.
+```clojure
+(form/create-form-submission renewal-form [_ {:keys [enabled]} dispatch]
+  (dispatch (submit-request :account :auto-renew {:params {:enabled enabled}})))
+```
+
+The command reports only whether it worked. What it changed reaches the screen through the `:sse`
+endpoint that shows it, here `:changes`; there is no need to `execute` the `:get` again.
+
+For a request endpoint, `execute` is exactly `raw-execute` followed by `get-data-reaction`, so
+`raw-execute` fills the endpoint's slot too, by the same latest-request-wins rule. The channel
+always delivers its own request's result, superseded or not, which is why `submit-request` reads
+the channel and not the slot. A command writes only its own endpoint's slot: `:get` and
+`:changes` keep what they hold until an answer or a frame of their own arrives.
 
 ### Uploading a file
 
@@ -227,132 +304,91 @@ the `js/FormData` as `:body` instead — it is sent as-is, no format is applied 
 `:body` wins over `:params` and `:request-format` when both are given; `:path-params`,
 `:headers` and the auto-injected token still apply.
 
-## `subscribe` / `unsubscribe!`: the stream with callbacks
+## `subscribe` / `unsubscribe!`: a stream outside a component, or with callbacks
 
-To *render* a stream, use the `r/with-let` component from
-[In a reagent component](#in-a-reagent-component). `subscribe` is the callback API: use it to
-*do* something when the stream connects, delivers a frame or fails. A UI can open a separate
-stream for each read it needs to keep live, each with its own `:sse` endpoint and handle.
+To *render* a stream, `execute` it and deref it, as in
+[In a reagent component](#in-a-reagent-component). `subscribe` is what `execute` calls for an
+`:sse` endpoint; both take the same options and return the same handle.
 
-Whoever calls `subscribe` owns the handle it returns, and has to keep it to close the stream.
-Here the owner is a session, which opens the stream at login and closes it at logout:
+A stream that lasts as long as the login still belongs to a component: the one that is on screen
+for as long as the user is logged in. `execute` it there and pass the value down:
 
 ```clojure
-(defonce account-stream (atom nil))                  ; the handle, kept for `stop!`
+(defn signed-in [user-id]                            ; render as ^{:key user-id} [signed-in user-id]
+  (r/with-let [account (http-api/execute :account :changes)]
+    [:main [header (:data @account)] [router-views/matched-route-panel]]
+    (finally (http-api/unsubscribe! account))))
+```
+
+Reach for `subscribe` by name only when no component can own the stream:
+
+```clojure
+(defonce session-stream (atom nil))                  ; the handle, kept to close the stream
 
 (defn start! []                                      ; at login
-  (reset! account-stream
+  (reset! session-stream
           (http-api/subscribe :account :changes
             {:on-error (fn [msg] (js/console.warn "account stream:" msg))})))
 
 (defn stop! []                                       ; at logout
-  (http-api/unsubscribe! @account-stream)
-  (reset! account-stream nil))
+  (http-api/unsubscribe! @session-stream)
+  (reset! session-stream nil))
 ```
 
+### A component without the handle
+
+Pass it the value as an argument. Where that is impractical, it can read the endpoint's slot:
+
+```clojure
+(defn account-name []
+  [:span (:name (:data @(http-api/get-data-reaction :account :changes)))])
+```
+
+The slot shows the newest stream still open on the endpoint. It is `nil` when none is open, and
+when a second stream opens it shows that one, empty until its first frame. So read the slot of an
+endpoint that has one stream, opened by a component that stays on screen. Never let the slot
+decide whether the component that opens the stream is mounted: it would close the stream, empty
+the slot and mount again, in a loop.
+
+### Options and callbacks
+
 `opts` may be left out. `:path-params` fills the URI's `:param` placeholders, as for a
-request. `:params` are query parameters: a stream is always a GET, so there is no body. (The
-token goes in the `Authorization` header, as for a request — never in the URL.) The rest:
+request. `:params` are query parameters: a stream is always a GET, so there is no body.
+`:headers` is not an option here; to change what a stream sends, use the token injector.
+
+The callbacks are for doing something when the stream connects, delivers a frame or fails.
+None of them is needed to show data or connection status, which `@handle` already has:
 
 - `:on-open` — `(fn [])`, called on **every** connection including the first, once the server
-  has accepted it and before any of its frames is delivered. Use it for connection status.
-- `:on-message` — `(fn [data])`, called once per delivered frame, after the frame is in the
-  slot. Use it to keep the frame in the component that renders it, as `account-live` does, or
-  for an action the frame triggers, such as clearing a command's pending state. There is no
-  need to copy it into the app-db: after `init` the slot is mirrored there. `data` is the
-  frame's `data` parsed as JSON (keywordized), or the raw string if it isn't JSON.
-- `:on-error` — `(fn [msg])`, called when a connection fails, after the slot has
+  has accepted it and before any of its frames is delivered.
+- `:on-message` — `(fn [data])`, called once per delivered frame, when `(:data @handle)` already
+  holds it. Use it for an action the frame triggers, such as clearing a command's pending
+  state. `data` is the frame's `data` parsed as JSON (keywordized), or the raw string if it
+  isn't JSON.
+- `:on-error` — `(fn [msg])`, called when a connection fails, when `@handle` already has
   `:connected? false` and the same message under `:error`. `msg` is `"HTTP <status>"` (the
-  server refused the stream), `"connection lost"` (a network error, or the server ended the
-  stream) or `"unauthorized"` (a 401 that is not `token-stale` — see below). A `reconnect`
-  event or a `token-stale` 401 is a routine re-open and does not call it. Reconnect is not
-  your job.
-- `:events` — the SSE `event:` names to deliver, default `["changed"]`; a list you pass
-  replaces the default. Unnamed frames always arrive. A frame under any other name is dropped:
-  it reaches neither `:on-message` nor the slot, so this must match what the server emits.
-  `reconnect` is the library's own control event and is never delivered.
+  server refused the stream, or answered a `200` that is not an event stream), `"connection
+  lost"` (a network error, or the server ended the stream) or `"unauthorized"` (a 401 that is not
+  `token-stale` — see below). A `reconnect` event or a `token-stale` 401 is a routine re-open: it
+  does not call `:on-error`, and `@handle` does not change.
 
 No callback runs before `subscribe` returns, and none runs after `unsubscribe!`. One that
 throws is reported to the console; the stream carries on.
 
-`execute` on an `:sse` endpoint is `subscribe`, so it takes the same options. A component that
-renders the stream and also reacts to it is the usual one with more callbacks in the map:
+`:events` lists the SSE `event:` names to deliver, default `["changed"]`; a list you pass
+replaces the default. Unnamed frames always arrive. A frame under any other name is dropped: it
+reaches neither `:on-message` nor `:data`, so this must match what the server emits.
+`reconnect` is the library's own control event and is never delivered.
 
-```clojure
-(defn account-live []
-  (r/with-let [frame (r/atom nil)
-               live  (http-api/execute :account :changes
-                       {:on-message #(reset! frame %)
-                        :on-error   (fn [msg] (js/console.warn "account stream:" msg))})]
-    (if-let [acct @frame]
-      [:div (:name acct)
-       (when-not (:connected? @live) [:span "reconnecting…"])]
-      [:div "Loading..."])
-    (finally (http-api/unsubscribe! live))))
-```
+`:message-count` is the number of frames this stream has delivered. It exists because two
+consecutive frames can be equal (a snapshot resent after a reconnect), and without it nothing
+in `@handle` would change.
 
-Both return the subscription handle. Deref it for the stream's state —
-`{:sse? true :connected? bool :data <latest frame> :message-count n :error <msg or nil>}` —
-and pass it to `unsubscribe!` when its owner goes: in `r/with-let`'s `finally`, in
-`:component-will-unmount` if you subscribed in `:component-did-mount`, or in a function like
-`stop!` above when the owner isn't a component. The same slot backs
-`get-data-reaction` and, after `init`, `[:_http-api :data api endpoint]` in the app-db, so
-a component elsewhere can read the stream without holding the handle. It reads the last frame
-from *any* stream on that endpoint, so do this only where a previous id's or user's frame
-cannot be in the slot; otherwise pass the frame down as an argument. `:message-count`
-exists because two consecutive frames can be equal (a snapshot resent after a reconnect) and
-a reaction over an equal value does not re-fire.
-
-`(unsubscribe! handle)` aborts the connection and cancels any pending reconnect. It is
-safe on an already-closed handle and a no-op on anything that isn't a subscription — the
-reaction `execute` returns for a request, `nil` — so cleanup code can pass whatever it was
-handed.
-
-### Switching id or user
-
-`unsubscribe!` closes the stream but leaves its slot as it was, `:data` and `:connected?`
-included. The slot belongs to the endpoint, not to one set of `:path-params` or one user, so a
-stream opened for another id, or after another user logs in, derefs to the *previous* one's
-last frame until its own first frame arrives. Render from state that belongs to one
-subscription instead: an atom only its `:on-message` writes to.
-
-```clojure
-(defapi :project {:base-url "https://api.example.com"}
-  {:changes {:method :sse :uri "/api/projects/:id"}})
-
-(defn project-live [id]
-  (r/with-let [frame (r/atom nil)                      ; this subscription's own latest frame
-               live  (http-api/execute :project :changes
-                       {:path-params {:id id}
-                        :on-message  #(reset! frame %)})]
-    (if-let [project @frame]
-      [:div (:name project)]
-      [:div "Loading..."])                             ; no frame for this id yet
-    (finally (http-api/unsubscribe! live))))
-
-(defn project-page [id]
-  ^{:key id} [project-live id])                        ; a new id is a new component
-```
-
-Both parts are needed:
-
-- **The `:key` remounts the component.** `r/with-let` runs its bindings once per mount, so
-  without the key a new `id` would keep the old stream and the old frame. With it, a new `id`
-  gets a new atom and a new stream, and the old component's `finally` closes the old one. Key by
-  user id the same way if the component stays mounted across a change of user.
-- **The atom keeps the two streams apart while they overlap.** On a remount the new component
-  renders, and opens its stream, *before* the old one's `finally` runs. A frame of the old id
-  that was already waiting can still be processed in between. It lands in the old component's
-  atom, which is no longer on screen. After `unsubscribe!` nothing more is delivered.
-
-Do not use `:message-count` for this. It counts the frames written to the endpoint's slot, from
-every stream on that endpoint, so a late frame of the old id raises it exactly as the first
-frame of the new one would.
-
-Two components can also keep streams open on the same endpoint for different ids at the same
-time: each renders its own atom. (`:connected?` and `:error` still come from the shared slot.)
-On a stream that sends nothing until something changes, "Loading..." stays until that first
-change.
+`(unsubscribe! handle)` aborts the connection and cancels any pending reconnect. It is safe on
+an already-closed handle and a no-op on anything that isn't a subscription — the reaction
+`execute` returns for a request, `nil` — so cleanup code can pass whatever it was handed. The
+endpoint's slot then falls back to the newest stream still open on it, or to `nil`; the handle
+itself keeps its last state.
 
 ### Reconnecting
 
@@ -363,12 +399,13 @@ and the usual auth header, so the library sees the response status and acts on i
 | --- | --- |
 | `200` + `Content-Type: text/event-stream` | Connected: `:connected? true`, `:on-open` fires, the backoff resets. |
 | `401` with body `{"reason": "token-stale"}` | The token is reloaded through `set-token-stale-handler!`, then the stream re-opens with the new one. |
-| any other `401` | The session is over: `set-unauthorized-handler!` is called once (with `{:success? false :data {:status 401 :response <body>}}`, the shape a failed request has), `:on-error` gets `"unauthorized"`, and the stream is **not** re-opened. |
+| any other `401` | The session is over: `set-unauthorized-handler!` is called once (with `{:success? false :data {:status 401 :response <body>}}`, the shape a failed request has), `:on-error` gets `"unauthorized"`, the stream leaves the endpoint's slot, and it is **not** re-opened. |
 | anything else — another status, a `200` that isn't `text/event-stream`, a network error, the server ending the stream | `:on-error` gets the message and the stream re-opens on a backoff of 1 s doubling to a 30 s cap. |
 
 Every re-open re-reads the token from `set-auth-token-provider!`. A `retry:` field from the
-server raises the next delay to at least that many ms, never lowers it. Once the stream has
-sent an `id:`, re-opens carry it as `Last-Event-ID`. `:on-open` fires again on success.
+server raises every later delay to at least that many ms, never lowers it. Once the stream has
+sent an `id:`, re-opens carry it as `Last-Event-ID`. The handle keeps its last `:data` while
+the library reconnects, so the screen does not go blank, and `:on-open` fires again on success.
 
 The server can also end a connection on purpose by sending a `reconnect` event whose data
 is `{"reason": "..."}` — a connection deadline, load shedding. The client re-opens on the
@@ -385,37 +422,25 @@ they happen has to make up for the missed ones itself, from `Last-Event-ID`.
 
 ## Gotchas
 
-- **`:on-open` fires on every connection, not just the first.** Use it for connection status.
-  It carries no data: on a snapshot stream the current state is the frame that follows it.
-- **A slot outlives the stream that filled it.** `unsubscribe!` does not clear it, so after a
-  switch of id or user it still holds the previous one's last frame. Render a stream from an
-  atom its own `:on-message` fills — see [Switching id or user](#switching-id-or-user).
-- **Always pair `subscribe` (or `execute` on an `:sse` endpoint) with `unsubscribe!`** in
-  `component-will-unmount` / `with-let`'s `finally` — a subscription that outlives its
-  component leaks a connection and a pending reconnect timer.
-- **The slot is "latest request wins".** Each request is numbered per endpoint when it is
-  sent, and only the latest one's answer is written into the slot. Fire `:get` for id 1, then
-  for id 2, and id 1 answering last does not put id 1 back on screen; while id 2 is in flight
-  the slot keeps whatever it held before. The superseded request's channel still gets its own
-  result. So two concurrent calls to one endpoint with different params cannot both be read
-  off the slot — read each one's result off its `raw-execute` channel.
-- **A stale token retries at most once**, and concurrent stale requests share that one
-  reload. With no `set-token-stale-handler!` registered, the 401 just reaches your callback
-  like any other failure.
-- **`set-unauthorized-handler!` does not replace the caller's error branch** — the 401 is
-  delivered to the channel as well, so a loader that renders its own failure still does. A
-  second `token-stale` after the reload is delivered the same way and does *not* fire the
-  handler: the library does not decide that "stale twice" means the session is over.
+- **A request endpoint's slot outlives the component that filled it.** A later `execute` of the
+  same endpoint, for another id or after another user logged in, derefs to the old answer until
+  the new one arrives, and keeps it if the new request fails. See
+  [One component per id](#one-component-per-id). A stream has no such leftover: each one starts
+  empty.
+- **A request endpoint's slot is "latest request wins".** Only the latest request's answer is
+  written into it: fire `:get` for id 1, then for id 2, and id 1 answering last does not put id 1
+  back on screen. So two concurrent calls to one endpoint with different params cannot both be
+  read off the slot — read each one's result off its `raw-execute` channel.
+- **`:on-open` fires on every connection, not just the first.** It carries no data, and nothing
+  needs loading there: on a snapshot stream the current state is the frame that follows it.
+- **Always pair `execute` on an `:sse` endpoint (or `subscribe`) with `unsubscribe!`** in the
+  `finally` of the `with-let` — a stream that outlives its component leaks a connection and a
+  pending reconnect timer.
+- **A request with a stale token is retried at most once.** A second `token-stale` after the
+  reload is delivered to the caller and does *not* call the unauthorized handler: the library does
+  not decide that "stale twice" means the session is over. A stream has no caller to hand it to,
+  so it reloads and re-opens each time, on the growing backoff.
 - **`:body` skips `:request-format` entirely** — no `Content-Type` is set. For a JSON body
   keep using `:params`; `:body` is for what the browser must encode itself (`js/FormData`).
 - **`raw-execute` on an `:sse` endpoint (and `subscribe` on anything else) throws
   immediately**, naming the mismatch, rather than failing somewhere inside the transport.
-- **`:headers` on a call overrides the auto-injected `:authorization`**, not merges under it.
-- **An SSE route authenticates from the `Authorization` header, like every other route.**
-  The stream sends the same header a request does; nothing is put in the URL. For a
-  cross-origin stream the server's CORS policy must allow the `Authorization` (and, once
-  the stream sends ids, `Last-Event-ID`) request header: a request carrying either is
-  preflighted.
-- **A stream is not limited to one stale-token retry.** Each `token-stale` 401 on open
-  reloads and re-opens on the growing backoff, since a stream has no caller to hand the
-  failure to; only a 401 that is *not* `token-stale` stops it.

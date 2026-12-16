@@ -25,20 +25,19 @@ the gotchas worth knowing before you rely on it.
    [:input (api/register-field login :email {:type "email" :validators [v/required]})]
    (when-let [err (api/get-field-display-error login :email)] [:span.error err])])
 
-;; http-api: a GET and a live SSE subscription can share one URI
+;; http-api: declare the endpoints, execute one, deref it. A GET and a live stream read the same
 (defapi :account {:base-url "https://api.example.com"}
-  {:get     {:method :get :uri "/api/account/me" :response-format :json}
-   :changes {:method :sse :uri "/api/account/me"}})
-(let [account (http-api/execute :account :get)]        ; fires once, returns a reaction
-  (fn [] [:div (:name (:data @account))]))
-;; `frame` holds only what this stream received. `(:data @live)` reads the endpoint's shared slot,
-;; which closing a stream does not clear: after a new login it still has the last user's frame.
-(defn account-live []
-  (r/with-let [frame (r/atom nil)
-               live  (http-api/execute :account :changes    ; opens the stream once
-                                       {:on-message #(reset! frame %)})]
-    [:div (if-let [acct @frame] (:name acct) "Loading...")]
-    (finally (http-api/unsubscribe! live))))
+  {:get             {:method :get :uri "/api/account/me" :response-format :json}
+   :changes         {:method :sse :uri "/api/account/me"}                    ; the same URI, live
+   :history-changes {:method :sse :uri "/api/account/me/history"}})
+(defn account-page []
+  (r/with-let [account        (http-api/execute :account :get)               ; HTTP GET, fired once
+               account-stream (http-api/execute :account :history-changes)]  ; SSE, opened once
+    [:div
+     [:h1 (:name (:data @account))]
+     [:p "Entries: " (count (:entries (:data @account-stream)))]]            ; the latest frame
+    (finally (http-api/unsubscribe! account)                                 ; no-op: a request
+             (http-api/unsubscribe! account-stream))))                       ; closes the stream
 
 ;; router: each feature registers its own routes; one panel renders whichever matched
 (router/register-routes ["" {"/dashboard" [:dashboard dashboard-view]}])
@@ -50,9 +49,9 @@ the gotchas worth knowing before you rely on it.
 ### From Clojars
 
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.8.0"}
-        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.8.0"}
-        io.github.bangmodcloud/reagent-router   {:mvn/version "0.8.0"}}}
+{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.9.0"}
+        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.9.0"}
+        io.github.bangmodcloud/reagent-router   {:mvn/version "0.9.0"}}}
 ```
 
 ### As a git dependency
@@ -65,7 +64,7 @@ coexist in one dependency map.
 ```clojure
 {:deps {io.github.bangmodcloud/reagent-router
         {:git/url   "https://github.com/bangmodcloud/reagent-toolkit.git"
-         :git/tag   "v0.8.0"
+         :git/tag   "v0.9.0"
          :git/sha   "<sha>"
          :deps/root "modules/reagent-router"}}}
 ```
@@ -118,7 +117,7 @@ clj -T:build clean
 clj -T:build jar-all                                 # target/*.jar
 clj -T:build install-all                             # into ~/.m2
 clj -T:build jar :module '"reagent-router"'          # just one module
-clj -T:build deploy-all :version '"0.8.0"'           # to Clojars
+clj -T:build deploy-all :version '"0.9.0"'           # to Clojars
 ```
 
 `deploy` reads `CLOJARS_USERNAME`/`CLOJARS_PASSWORD` (a

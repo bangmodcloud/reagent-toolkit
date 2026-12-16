@@ -133,7 +133,8 @@
         ;; `ajax/ajax-request` as one and fail somewhere far less legible.
         _ (when (= :sse (:method endpoint-spec))
             (throw (ex-info (str (name api-name) "/" (name endpoint-name)
-                                 " is an SSE endpoint — use subscribe, not execute")
+                                 " is an SSE endpoint — open it with execute;"
+                                 " raw-execute is for requests")
                             {:api-name api-name :endpoint-name endpoint-name :method :sse})))]
     (request/send!
       {:a-data a-data
@@ -154,14 +155,17 @@
 ;; A separate lifecycle from `execute`, which is single-shot end to end: one request, one
 ;; :handler callback, one `assoc-in`, one value on a `chan 1`. A subscription is one
 ;; connection and many messages, so it gets its own pair rather than a fourth value in
-;; `execute`'s :method slot.
+;; `execute`'s :method slot. It also has its own state, which its handle derefs to; the
+;; endpoint's slot in `a-data` shows the newest stream open on it (`sse/open-stream!`).
 ;;
 ;; The transport is `fetch` reading the body as a stream, so a stream authenticates
 ;; exactly like a request (`inject-token`, request headers, never the URL) and sees the
 ;; response status, which tells a 401 apart from a network drop.
 
-(defn- put-sse! [api-name endpoint-name f]
-  (swap! a-data update-in [api-name endpoint-name] f))
+;; [api-name endpoint-name] -> the states of the streams open on it, oldest first.
+(defonce a-open-streams (atom {}))
+
+(def ^:private stream-store {:a-data a-data :a-open a-open-streams})
 
 (defn- parse-message [raw]
   (try
@@ -208,16 +212,21 @@
 ;; The handle `subscribe` returns. A record so the lifecycle atoms stay keyword-addressable,
 ;; derefable so a component holds ONE value that both renders the stream's latest frame and
 ;; closes the stream on unmount — the same shape `execute` hands back for a plain request.
+;; `state` is this stream's own ratom, never shared with another stream on the same `path`.
+;; The handle derefs to it through `view`, a reaction, because Reagent batches what depends on
+;; a reaction: on the bare ratom, a consumer's auto-run reaction would run inside the read
+;; loop, where its exception would read as a dropped connection.
 ;; `source` is the current connection's AbortController; `last-event-id` and `retry-ms`
 ;; outlive a connection, as the event-stream spec has them do.
-(defrecord Subscription [source timer attempt closed? last-event-id retry-ms reaction]
+(defrecord Subscription [source timer attempt closed? last-event-id retry-ms path state view]
   IDeref
-  (-deref [_] @reaction))
+  (-deref [_] @view))
 
 (defn unsubscribe!
-  "Aborts the stream's connection and cancels any pending reconnect. Anything that is not a
-   `Subscription` — the reaction `execute` returns for a plain request, nil — is a no-op, so
-   a component can `unsubscribe!` whatever `execute` gave it without knowing the method."
+  "Aborts the stream's connection, cancels any pending reconnect and takes the stream out of
+   the endpoint's slot. Anything that is not a `Subscription` — the reaction `execute` returns
+   for a plain request, nil — is a no-op, so a component can `unsubscribe!` whatever `execute`
+   gave it without knowing the method."
   [handle]
   (when (instance? Subscription handle)
     (reset! (:closed? handle) true)
@@ -225,7 +234,8 @@
     (reset! (:timer handle) nil)
     (when-let [ctrl @(:source handle)]
       (reset! (:source handle) nil)
-      (.abort ctrl)))
+      (.abort ctrl))
+    (sse/close-stream! stream-store (:path handle) (:state handle)))
   nil)
 
 (defn subscribe
@@ -236,8 +246,8 @@
    on by the registered injector every time. What happens next is decided by
    `sse/response-action`: 200 + text/event-stream opens; a 401 `token-stale` reloads the
    token and re-opens; any other 401 ends the session (the unauthorized handler, no
-   re-open); anything else — another status, a network error, the stream ending — re-opens
-   on the backoff, never faster than the server's `retry:`."
+   re-open, out of the endpoint's slot); anything else — another status, a network error,
+   the stream ending — re-opens on the backoff, never faster than the server's `retry:`."
   [api-name endpoint-name {:keys [path-params params on-open on-message on-error events] :as _opts}]
   (let [api-options (get-in @api-specs [api-name :_options])
         endpoint-spec (get-in @api-specs [api-name endpoint-name])
@@ -253,9 +263,11 @@
         ;; name is delivered only if that name is listed. Which names a server uses is its
         ;; own contract — hence the :events option (default ["changed"]).
         frame-types (set (cons "message" (or events ["changed"])))
+        path [api-name endpoint-name]
+        state (r/atom (sse/initial-state))
         handle (->Subscription (atom nil) (atom nil) (atom 0) (atom false) (atom nil) (atom nil)
-                               (get-in @a-reactions [api-name endpoint-name]))]
-    (letfn [(put! [f] (put-sse! api-name endpoint-name f))
+                               path state (ratom/make-reaction (fn [] @state)))]
+    (letfn [(put! [f] (sse/update-stream! stream-store path state f))
             (fail! [message]
               (put! #(sse/mark-error % message))
               (report! on-error message))
@@ -300,9 +312,9 @@
                               (cond
                                 ;; A `reconnect` control frame is the server closing on
                                 ;; purpose — its own connection deadline or shedding policy.
-                                ;; Re-opening IS the resume: the server's first frame on the
-                                ;; new connection is the current state, so whatever was
-                                ;; missed is replaced rather than replayed.
+                                ;; Re-opening is all there is to do here: a snapshot stream's
+                                ;; first frame on the new connection is the current state, so
+                                ;; whatever was missed is replaced rather than replayed.
                                 ;; `token-stale` is the one reason a plain re-open cannot
                                 ;; recover from: it would re-read the SAME token and be
                                 ;; refused again. Reload first; every other reason keeps the
@@ -358,8 +370,12 @@
                                   ;; The session is over: re-opening would only be refused
                                   ;; again. Reported once, the way `execute` reports it —
                                   ;; the handler gets a result shaped like a failed request.
+                                  ;; The stream is finished, so it leaves the endpoint's slot
+                                  ;; now, not when its owner gets round to `unsubscribe!`: the
+                                  ;; slot must not keep showing a session that has ended.
                                   :session-over
                                   (do (drop!)
+                                      (sse/close-stream! stream-store path state)
                                       (fail! "unauthorized")
                                       (report! @retry/unauthorized-handler
                                                {:success? false
@@ -379,5 +395,9 @@
                                          (.then (fn [text] (on-response resp (parse-message text)))))
                                      (on-response resp nil)))))
                         (.catch lost!))))))]
+      ;; Registered only once `open!` has returned: if it throws (the app's token provider or
+      ;; injector did), no handle comes back to close, and the slot must not be left showing a
+      ;; stream that never existed. Nothing is lost by the order, a frame is always async.
       (open!)
+      (sse/open-stream! stream-store path state)
       handle)))

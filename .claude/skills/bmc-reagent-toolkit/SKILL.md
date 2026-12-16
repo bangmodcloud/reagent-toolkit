@@ -1,31 +1,31 @@
 ---
 name: bmc-reagent-toolkit
-description: Use when writing ClojureScript code against the reagent-toolkit libraries — bangmod.form (forms/validation), bangmod.http-api (declarative HTTP + SSE), bangmod.router (bidi/pushy routing for re-frame SPAs). Covers the exact APIs (0.8.0), the route-table grammar, `execute` vs `raw-execute`, the `create-form-submission` submit contract, the SSE server contract, and sharp edges.
+description: Use when writing ClojureScript code against the reagent-toolkit libraries — bangmod.form (forms/validation), bangmod.http-api (declarative HTTP + SSE), bangmod.router (bidi/pushy routing for re-frame SPAs). Covers the exact APIs (0.9.0), the route-table grammar, `execute` (then deref) vs `raw-execute`, the `create-form-submission` submit contract, the SSE server contract, and sharp edges.
 ---
 
 # reagent-toolkit (bangmod.form / bangmod.http-api / bangmod.router)
 
 Three independent ClojureScript libraries for Reagent/re-frame apps. This skill targets
-**0.8.0**. Docs live in `docs/{form,http-api,router}.md` of
+**0.9.0**. Docs live in `docs/{form,http-api,router}.md` of
 https://github.com/bangmodcloud/reagent-toolkit — trust this skill for signatures; read the
 source under `modules/*/src/bangmod/` only when something here doesn't cover it.
 
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.8.0"}
-        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.8.0"}
-        io.github.bangmodcloud/reagent-router   {:mvn/version "0.8.0"}}}
+{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.9.0"}
+        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.9.0"}
+        io.github.bangmodcloud/reagent-router   {:mvn/version "0.9.0"}}}
 ```
 
 They do not depend on each other — add only what the task needs.
 
 > **The concept, in one paragraph.** `http-api` is declarative: a component `execute`s an
-> endpoint and renders the reaction (or, on an `:sse` endpoint, the frames its own stream
-> delivers); a command is a `bangmod.form` submission whose body fires the request and reports the
-> outcome to `dispatch`. `raw-execute` is the channel-returning primitive those two are built
-> on — an app needs it in exactly one place, the fn that turns it into the promise a
-> submission body dispatches. An "event layer" that `go`es, `raw-execute`s and dispatches is
-> the imperative shape this library exists to replace; data that must change after a command
-> is a stream, not a re-read.
+> endpoint in `r/with-let` and renders `(:data @x)`, the same for an HTTP request and an `:sse`
+> stream, and never copies it into another atom; a command is a `bangmod.form` submission whose
+> body fires the request and reports the outcome to `dispatch`. `raw-execute` returns one
+> request's result on a channel — an app needs it in exactly one place, the fn that turns it into
+> the promise a submission body dispatches. An "event layer" that `go`es, `raw-execute`s and
+> dispatches is the imperative shape this library exists to replace; data that must change after
+> a command is a stream, not a re-read.
 >
 > **Coming from 0.2.0** (what 0.3.0 / 0.4.0 changed in an app): `(a/<! (http-api/execute ...))`
 > → `(a/<! (http-api/raw-execute ...))` everywhere a `go` block wants the one result;
@@ -41,6 +41,15 @@ They do not depend on each other — add only what the task needs.
 > the one slot must read each off its own `raw-execute` channel. And `router/match-path`
 > (0.8.0) is the public way to ask which route a path opens — a route-table test uses it, never
 > `bangmod.router.internal`. `form` did not change.
+>
+> **Coming from 0.8.0** (what 0.9.0 changed in an app): each SSE stream has its own state, so
+> `(:data @x)` is nil until that stream's first frame and never another id's or user's. Delete
+> whatever worked around the shared slot: an `r/atom` filled from `:on-message`, or a
+> `:message-count` noted at open and compared later. A count noted from one stream and compared
+> with a later one now breaks, because each stream counts from 0. A loading check on the handle
+> itself, `(nil? @x)`, must become one on `(:data @x)`: the handle is never nil. And
+> `get-data-reaction` on an `:sse` endpoint is nil once every stream on it is closed. `router` and
+> `form` did not change.
 
 ## bangmod.router
 
@@ -118,202 +127,206 @@ throw at `register-routes` time.
 
 ```clojure
 (ns myapp.api.account
-  (:require [bangmod.http-api.core :as http-api :refer [defapi]]))
+  (:require [bangmod.http-api.core :refer [defapi]]
+            [myapp.config :as config]))
 
 (defapi :account
   {:base-url config/API_BASE_URL}
   {:get             {:method :get  :uri "/api/account" :response-format :json}
-   :changes         {:method :sse  :uri "/api/account"}   ; same URI as :get
+   :changes         {:method :sse  :uri "/api/account"}            ; same URI as :get, live
    :history-changes {:method :sse  :uri "/api/account/history"}
    :auto-renew      {:method :post :uri "/api/commands/account/set-auto-renew"
                      :request-format :json :response-format :json}})
 ```
 
-Endpoint spec keys: `:method` (`:get :post :put :patch :delete :sse`), `:uri` (`:param`
-placeholders, values percent-encoded), `:request-format` / `:response-format`
-(`:json :url :transit :raw` / `:json :text :transit :raw`), `:timeout` (ms, default 10000),
-`:with-credentials`. `:_options` is reserved — never an endpoint name.
+The app's entry ns must require this one: `execute` throws "Endpoint not found" for an API whose
+`defapi` has not run. Endpoint spec keys:
 
-- `(http-api/raw-execute :account :get)` / `(raw-execute api ep {:path-params {:id 7}
-  :params {...} :headers {...}})` — fires the request and returns a core.async channel
-  delivering ONE map: `{:success? true :data <parsed body>}` or `{:success? false :data
-  <cljs-ajax error map>}` (failure `:data` has `:status`, `:response`, ...). The channel always
-  gets THIS request's own result. Its home in an app is the one fn that turns it into the
-  promise a submission body dispatches (see *Submitting*); a component that only renders an
-  endpoint uses `execute`.
-- `(http-api/execute api ep opts)` — fires `raw-execute` and returns the endpoint's
-  **reaction** (`get-data-reaction`): nil until the first response, then the same
-  `{:success? ... :data ...}` map, with `:error` merged in after a failure while the last good
-  `:data` survives. It holds the answer to the **latest request sent** to the endpoint
-  (0.7.0): an earlier request answering late never replaces it. For a component that loads on
-  mount and renders whatever the endpoint holds:
-  `(r/with-let [info (http-api/execute :api :myinfo)] [:div (:data @info)] (finally (http-api/unsubscribe! info)))`.
-  Never call it inside a render fn — that re-fires / re-opens on every render.
-  On an `:sse` endpoint `execute` is `subscribe`: it opens the stream and returns the handle,
-  which derefs to `{:sse? true :connected? bool :data <latest frame> :message-count n :error
-  msg-or-nil}`. That is the endpoint's shared slot, so its `:data` can be a previous stream's
-  frame; render a stream from its own `:on-message` (see *The canonical SSE pattern*).
-- **`(a/<! (http-api/execute ...))` is a bug.** `execute` returns a reaction (or a stream
-  handle), and neither is a channel: the request goes out, then the take throws inside the `go`
-  block and nothing after it runs. Deref what `execute` returns; take only from `raw-execute`.
-- `(http-api/subscribe :account :changes {:path-params {...} :on-open #(...) :on-message
-  (fn [data] ...) :on-error (fn [msg] ...) :events ["changed"]})` — SSE endpoints only;
-  returns a handle (derefable as above). `:events` lists extra named SSE event types treated
-  as messages (default `["changed"]`).
-- `(http-api/unsubscribe! handle)` — ALWAYS call at unmount (a `with-let` `finally`). A no-op
-  on a plain-request reaction or nil, so a `with-let` `finally` can close whatever `execute`
-  returned.
-- `(http-api/set-auth-token-provider! (fn [] @auth/access-token))` — once at boot; injects
-  `Authorization: Bearer <token>` on every request without an explicit `:authorization`
-  header. **SSE streams get the same header** (0.6.0), re-read from the provider on every
-  (re)open — never a token in the URL, so the server authenticates a stream route from
-  `Authorization` like any other route, and cross-origin its CORS policy must allow
-  `Authorization` and `Last-Event-ID`. Before 0.6.0 the stream sent `?access_token=`; a server
-  still reading only that refuses every stream.
-- `(http-api/set-auth-token-injector! (fn [request token] request'))` — decides WHERE the
-  provider's token goes: a fn over the finished cljs-ajax request map (`:uri :method :params
-  :headers`), e.g. `(assoc-in request [:headers :x-api-key] token)` or `(assoc-in request
-  [:params :api_key] token)`. Only called when the provider returned a token. The default,
-  `bangmod.http-api.auth/bearer-injector`, is the behaviour above (explicit header wins);
-  `nil` restores it. Streams go through it too (0.6.0) — their map is
-  `{:uri :method :params :headers :with-credentials}`.
-- `(http-api/set-token-stale-handler! f)` — `f` returns a channel (any core.async read port)
-  that **delivers one value, or closes,** once a fresh token is in hand; the module takes once
-  and ignores the value. A non-channel return counts as already done. A 401 whose body is
-  `{:reason "token-stale"}` triggers ONE reload+retry, shared across concurrent requests.
-- `(http-api/set-unauthorized-handler! (fn [result] ...))` (0.5.0) — once at boot, in the auth
-  feature; called once for each 401 that is NOT `token-stale`: the session is over, not merely
-  out of date (forget the token, navigate to login). It runs beside delivering the result to
-  the caller, so a lapsed session is routed to login in ONE place and no loader does it itself.
-  Streams too (0.6.0): a stream refused with such a 401 calls it once, sets
-  `:error "unauthorized"`, and is **not** re-opened.
-- `:body` in the runtime opts (0.5.0) — a prebuilt request body sent as-is, for a `js/FormData`
-  multipart upload: `{:body (doto (js/FormData.) (.append "file" f))}`. It wins over `:params`
-  and the endpoint's `:request-format`: no format is applied and no Content-Type is set, so the
-  browser writes the multipart boundary. Declare the endpoint with `:response-format` only, and
-  keep `:params` for JSON bodies.
-- `(http-api/init)` — optional; mirrors all data into re-frame app-db at `[:_http-api :data]`.
-- `@(http-api/get-data-reaction :account :get)` — the same reaction `execute` returns, without
-  firing anything; throws if the endpoint was never declared.
+- `:method` — `:get` (default) `:post :put :patch :delete :sse`. `:uri` — `:param` placeholders are
+  filled from `:path-params`, percent-encoded.
+- `:request-format` — `:json :url :transit :raw`. Required for every method but `:get`, even a
+  `:delete` without params, unless the call passes `:body`; without it the call throws.
+- `:response-format` — `:json` (default) `:text :transit :raw`. With `:json`, a `200` with an empty
+  body counts as a FAILURE (it does not parse): the server answers `204`, or declare `:text`.
+- `:timeout` (ms, default 10000), `:with-credentials`. `:_options` is reserved, never an endpoint.
+
+### Rendering: `execute`, then deref
+
+```clojure
+(ns myapp.feature.account.view
+  (:require [bangmod.http-api.core :as http-api]
+            [reagent.core :as r]))
+
+(defn account-page []
+  (r/with-let [account        (http-api/execute :account :get)               ; HTTP GET
+               account-stream (http-api/execute :account :history-changes)]  ; SSE
+    [:div
+     [:h1 (:name (:data @account))]
+     [:p "Entries: " (count (:entries (:data @account-stream)))]]
+    (finally (http-api/unsubscribe! account)                                 ; no-op: a request
+             (http-api/unsubscribe! account-stream))))                       ; closes the stream
+```
+
+`execute` fires the request, or opens the stream, and returns something to deref. `(:data @x)` is
+the latest body, or the stream's latest *frame* (one SSE message, its data parsed as JSON), and
+the component re-renders when it changes. That is all a screen needs:
+
+- **Use `@x` directly.** Never copy the data into an `r/atom` or app-db, and never fill one from
+  `:on-message`. The library already holds it, reactively.
+- **Only in a `with-let` binding,** which runs once per mount. In a plain render body it would
+  fire again on every render.
+- **`unsubscribe!` whatever `execute` returned** in the `finally`.
+- **What the screen keeps watching is an `:sse` endpoint, one per read.** A `:get` is for what it
+  reads once. After a command, do not `execute` the `:get` again: the stream delivers the change.
+- **A frame carries everything its screen shows.** `:data` is the latest frame only, so for a list
+  that grows the server sends the list, not the new entry. Do not collect frames client-side.
+
+What `@x` holds:
+
+| | Request | `:sse` stream |
+|---|---|---|
+| nothing yet | `nil` | `{:sse? true :connected? false :data nil :message-count 0 :error nil}` |
+| received | `{:success? true :data <body>}` | `:connected? true`, `:data <latest frame>`, `:message-count n` |
+| failed | `:success? false`, `:error <cljs-ajax error map>`, last good `:data` kept | `:connected? false`, `:error "<message>"`, last `:data` kept |
+
+Check it in the order data, error, loading. Without the error branch a failed load says
+"Loading..." for ever:
+
+```clojure
+(let [{:keys [data error connected?]} @live]        ; an :sse endpoint
+  (cond
+    data  [:div (:name data) (when-not connected? [:span "reconnecting…"])]
+    error [:div "Could not load the account: " error]
+    :else [:div "Loading..."]))
+```
+
+A stream reconnects by itself, except after `:error "unauthorized"`. A request is not sent again,
+and its `:error` is a map: show `(get-in error [:response :message])`, with a fallback text.
+
+**Different ids, different users:**
+
+- **A component for one id gets a `:key`**: `^{:key id} [project-live id]`, with
+  `(http-api/execute :project :changes {:path-params {:id id}})` in its `with-let`. A new id is a
+  new mount, so a new stream. Key by user id if the component stays mounted across a login.
+- **A stream's state is its own.** It starts empty and only its own frames reach it, so two ids on
+  one endpoint never mix (0.9.0).
+- **A request endpoint has one *slot*, shared by every call to it, and a `:key` does not change
+  that.** "Latest request wins" (0.7.0): an earlier request answering late never replaces a later
+  one's answer. But the slot keeps the old answer, or the old `:error`, while a new request is in
+  flight, so `execute` for id 2 shows id 1 until id 2 answers. Where one `:get` serves several ids
+  or users, use an `:sse` endpoint, or render only
+  `(when (= (str id) (str (:id (:data @x)))) ...)` (a route's id is a string).
+
+**Who owns a stream:** a component, also for one that lasts as long as the login: `execute` it in
+the signed-in shell, keyed by user id. Other components get the value as an argument. Where that
+is impractical they read the endpoint's slot, `@(http-api/get-data-reaction :account :changes)`,
+which shows the newest stream still open and is nil when none is. Opening a second stream on the
+endpoint blanks it until that one's first frame, so keep one, in a component that stays mounted.
+
+### One result as a value: `raw-execute`
+
+`(http-api/raw-execute api ep {:path-params {:id 7} :params {...} :headers {...}})` fires the
+request and returns a core.async channel delivering ONE map: `{:success? true :data <parsed
+body>}` or `{:success? false :data <cljs-ajax error map>}` (`:status`, `:response`, ...). It is
+always this request's own result, even when a later request superseded it for the slot. Its home
+in an app is `submit-request`, the one fn that turns it into the promise a submission body
+dispatches (see *Submitting*). To render an endpoint, use `execute`.
+
+**`(a/<! (http-api/execute ...))` is a bug.** `execute` returns a reaction or a stream handle, not
+a channel: the request goes out, then the take throws inside the `go` block and nothing after it
+runs. Take only from `raw-execute`.
+
+### The other functions
+
+- `(http-api/unsubscribe! handle)` — closes the stream and cancels any pending reconnect. A no-op
+  on a request's reaction, on nil and on a closed handle.
+- `(http-api/subscribe api ep opts)` — what `execute` calls for an `:sse` endpoint; same options,
+  same handle. Use the name only when no component can own the stream. Throws on an endpoint that
+  is not `:sse`.
+- Stream options, for `execute` and `subscribe`: `:path-params`, `:params` (query), `:events`
+  (the named SSE event types treated as frames, default `["changed"]`, replaced by what you
+  pass; unnamed frames always arrive), and callbacks for doing something *besides* rendering:
+  `:on-message (fn [data])`, e.g. to settle a command waiting for its outcome; `:on-error
+  (fn [msg])`; `:on-open (fn [])`, on EVERY (re)connection. Do not load data in `:on-open`.
+- `(http-api/get-data-reaction api ep)` — the endpoint's slot as a reaction, without firing
+  anything. Throws if the endpoint was never declared.
+- `:body` in a request's opts (0.5.0) — a prebuilt body sent as-is, for a `js/FormData` multipart
+  upload: `{:body (doto (js/FormData.) (.append "file" f))}`. It wins over `:params` and
+  `:request-format`: no format is applied and no Content-Type is set, so the browser writes the
+  multipart boundary. Declare the endpoint with `:response-format` only.
+- `(http-api/init)` — optional; mirrors every slot into re-frame app-db at
+  `[:_http-api :data api ep]`.
+
+Auth, each registered once at boot:
+
+- `(http-api/set-auth-token-provider! (fn [] @auth/access-token))` — `Authorization: Bearer
+  <token>` on every request that has no `:authorization` header of its own, and on every stream
+  (0.6.0), re-read on each (re)open. The server authenticates a stream route like any other, from
+  that header and not the URL; cross-origin its CORS policy must allow `Authorization` and
+  `Last-Event-ID`.
+- `(http-api/set-auth-token-injector! (fn [request token] request'))` — puts the token somewhere
+  else, e.g. `(assoc-in request [:headers :x-api-key] token)`. Gets the finished request map
+  (`:uri :method :params :headers`; a stream's also goes through it), only when there is a token.
+  `nil` restores the default, `bangmod.http-api.auth/bearer-injector`.
+- `(http-api/set-token-stale-handler! f)` — for a 401 whose body is `{"reason": "token-stale"}`.
+  `f` returns a channel that **delivers one value, or closes,** once a fresh token is in hand, and
+  also when the reload failed: every stale request waits for it. Anything else it returns, a JS
+  promise included, counts as done at once. The request is then retried ONCE; concurrent ones
+  share the reload. Register it if the server sends `token-stale`: without it a stream re-opens
+  with the refused token for ever, showing no `:error`. A request endpoint needs `:json` for this;
+  on `:text` / `:raw` the same 401 counts as the session being over.
+- `(http-api/set-unauthorized-handler! (fn [result] ...))` (0.5.0) — for every other 401: the
+  session is over. Forget the token and go to login here, in ONE place; the caller still gets the
+  result. It runs for a login request answered 401 too. A stream refused this way calls it once,
+  has `:error "unauthorized"`, and is **not** re-opened.
 
 ### How reconnect actually works
 
-The module owns reconnection; a screen never implements it. The mechanics, because a screen's
-behaviour depends on them:
+The module owns reconnection; a screen never implements it. While it reconnects, `@x` keeps its
+last `:data`.
 
-- **The transport is `fetch` reading the response body** (0.6.0; it was `EventSource`), so the
-  module sees the open's status and decides per `sse/response-action`: 200 +
-  `text/event-stream` reads the stream; 401 `{"reason":"token-stale"}` reloads the token, then
-  re-opens; **any other 401 ends the stream** (unauthorized handler, `:on-error`
-  `"unauthorized"`); anything else — another status, a network error, the body ending — calls
-  `:on-error` with `"HTTP <status>"` or `"connection lost"` and re-opens on a backoff (1 s
-  doubling, capped at 30 s), **re-reading the token from the provider at every open**. A server
-  `retry:` raises the backoff's floor; it never makes a re-open faster.
-- **A `reconnect` event means the server closed on purpose** — its own deadline, or load
-  shedding. This is a server contract: its data is `{"reason": "..."}`.
-- **The module re-opens the connection; what the new one delivers is up to the server.** A
-  **snapshot stream** sends the current state as the first frame of *every* connection, so
-  whatever was missed is replaced rather than replayed and the screen is current again by
-  itself. That is a contract the server has to keep, and to leave no gap it must start listening
-  for changes before it reads the state it sends. The module neither asks for a snapshot nor
-  checks for one: on a server that only sends changes as they happen, events from the gap are
-  lost and the screen stays stale, unless the server replays them from `Last-Event-ID` (sent on
-  a re-open once the server has sent an `id:`).
-- **`token-stale` is the one reason a plain re-open cannot recover from.** The new connection
-  would read the same token and be refused again, in a loop, so the token is reloaded first.
-  Every other reason (`token-expired`, `subscriber-dropped`, ...) re-opens on the backoff
-  without a reload.
-- **A scheduled re-open is not scheduled twice.** A terminal frame followed by an error leaves
-  the one pending timer alone, so it never opens a second stream.
-
-### The canonical SSE pattern
-
-A stream is opened where the screen mounts and closed where it unmounts. Its `:on-message`
-keeps the latest frame in an atom local to that mount, and the screen shows a loading state
-until the first one arrives. Each read the screen keeps watching is its own stream. The pattern
-assumes **snapshot streams**: the server sends the current state first on every connection (see
-above), which is what lets the screen do without a plain read, on mount or on `:on-open`:
-
-```clojure
-(defn account-page []
-  (r/with-let [account (r/atom nil)                                 ; each stream's own latest frame
-               ledger  (r/atom nil)
-               changes (http-api/execute :account :changes          ; :sse → opens the stream
-                                         {:on-message #(reset! account %)})
-               history (http-api/execute :account :history-changes  ; a second read, a second stream
-                                         {:on-message #(reset! ledger %)})]
-    [:div
-     [:p "Balance: " (if-let [a @account] (:balance a) "Loading...")]
-     [:p "Entries: " (if-let [l @ledger] (count (:entries l)) "Loading...")]]
-    (finally (http-api/unsubscribe! changes)
-             (http-api/unsubscribe! history))))
-```
-
-**Do not render `(:data @changes)` here.** The handle reads the endpoint's shared slot, which
-`unsubscribe!` does not clear: after Alice logs out and Bob logs in, Bob's new handle derefs to
-Alice's last frame until his own first frame arrives. The local atom starts empty on each mount
-and only its own stream writes to it.
-
-**A screen for an id, or one that stays mounted across a login, also needs a `:key`**:
-`^{:key id} [project-live id]`, with `{:path-params {:id id} :on-message #(reset! frame %)}`
-inside `project-live`. `with-let` opens once per mount, so only a remount gives the new id a new
-stream and a new atom.
-
-**Keep the frame local; do not copy it into app-db.** Pass it to child components as an
-argument. `@(http-api/get-data-reaction :account :changes)` reads the shared slot from anywhere,
-so use it only where a previous id's or user's frame cannot be there. `:on-message` may also
-react to a frame, such as settling a command still waiting for its outcome.
-
-`:on-open` fires on EVERY (re)connection, including the first; use it for connection status (a
-"connected" indicator), not for loading — on a snapshot stream the first frame already carries
-what a load would fetch.
+- **On open**, per `sse/response-action`: 200 + `text/event-stream` connects; 401 `token-stale`
+  reloads the token, then re-opens; **any other 401 ends the stream**; anything else (another
+  status, a network error, the body ending) sets `:connected? false` and `:error` to `"HTTP
+  <status>"` or `"connection lost"`, and re-opens on a backoff, 1 s doubling to 30 s. A server
+  `retry:` raises every later delay, never lowers it.
+- **A `reconnect` event means the server closed on purpose** (its deadline, load shedding). Its
+  data is `{"reason": "..."}`. Reason `"token-stale"` reloads the token first, because re-opening
+  with the same refused token would loop; every other reason just re-opens on the backoff. It is
+  not an error: `@x` does not change and `:on-error` is not called.
+- **What a new connection delivers is the server's contract.** A **snapshot stream** sends the
+  current state as the first frame of *every* connection, so whatever was missed is replaced and
+  the screen is current again by itself. To leave no gap, the server must start listening for
+  changes before it reads the state it sends. The module neither asks for a snapshot nor checks:
+  if the server only sends changes as they happen, the ones in the gap are lost, unless it
+  replays them from `Last-Event-ID` (sent on a re-open once the server has sent an `id:`).
 
 ### Sharp edges
 
-- **The data slot (reaction / app-db) is "latest request wins"** (0.7.0). Each request is
-  numbered per endpoint when it is sent, and only the latest one's answer is written: fire
-  `:get` for id 1, then for id 2, and id 1 answering last does not put id 1 back on screen;
-  while id 2 is in flight the slot keeps what it held before. A superseded request's
-  `raw-execute` channel still gets its own result, so two concurrent calls to one endpoint with
-  different params cannot both be read off the slot — read each off its own channel. The
-  stale-token retry is the same request and keeps its number; SSE is unaffected. Before 0.7.0
-  every answer was written as it arrived, and the late one won.
-- The slot keeps the last successful `:data` across failures — a failed **latest** call sets
-  `:success? false` and puts the failure under `:error` there; a superseded call that fails
-  leaves the slot alone. The channel result is the raw failure either way.
-- **`unsubscribe!` does not clear the slot.** A stream re-opened for another id, or another
-  user, derefs to the previous one's last frame until its own first frame arrives. Render from
-  an atom its own `:on-message` fills, as in the canonical pattern.
-- **`:message-count` cannot tell two streams apart.** It counts the frames written to the
-  endpoint's shared slot, whichever stream they came from. When a `:key` change remounts a
-  component, the new stream opens before the old one's `finally` runs, so a waiting frame of the
-  old id can still raise the count after the new component read it. Use it only to notice that a
-  frame arrived when its value equals the last one.
 - `raw-execute` on an `:sse` endpoint throws — a stream has no single result — as does
   `subscribe` on a non-`:sse` one. `execute` accepts both (0.3.0+).
+- Two concurrent requests to one endpoint with different params cannot both be read off its slot;
+  read each off its own `raw-execute` channel.
 - The registries — forms, api-specs, route tables — are `defonce`, so they survive a
   shadow-cljs hot reload (0.2.0+). Re-evaluating a `defapi` overwrites the endpoints it names,
   but one you deleted stays until a full reload. Re-running `register-routes` with a keyword
   already registered throws in dev, so an edited route table needs a full reload.
-- Passing `:headers {:authorization ...}` replaces the auto-injected token for that call.
-- Pure/testable halves: `bangmod.http-api.sse` and `bangmod.http-api.retry` load without a
-  browser; `bangmod.http-api.internal` requires `ajax.core` (needs `js/XMLHttpRequest`) and is
-  internal — never required from a project. What a project may call from the two pure halves,
-  to pin its server's contract in a node test:
+- `:headers {:authorization ...}` on a call replaces the auto-injected token for that call.
+- A project requires `bangmod.http-api.core`. To pin its server's contract in a node test it may
+  also call these, from `bangmod.http-api.sse` and `bangmod.http-api.retry`, which load without a
+  browser:
 
   | Call | Answers |
   |---|---|
   | `(sse/stream-url base-url uri path-params params)` | the URL a stream opens against — path and query params joined, never a credential |
   | `(sse/response-action status content-type reason)` | `:open` / `:reload-token` (401 `token-stale`) / `:session-over` (any other 401) / `:backoff` |
-  | `(retry/token-stale-401? result)` | is this `raw-execute` result the server's `token-stale` 401 (reads `[:data :response :reason]`) — what triggers the token-stale handler |
-  | `(retry/session-over-401? result)` | is this failed result a 401 a token reload cannot fix (any 401 that is not `token-stale`) — what triggers the unauthorized handler |
+  | `(retry/token-stale-401? result)` | is this `raw-execute` result the server's `token-stale` 401 (reads `[:data :response :reason]`) |
+  | `(retry/session-over-401? result)` | is this failed result a 401 a token reload cannot fix (any 401 that is not `token-stale`) |
   | `(retry/reload-before-reopen? reason)` | must the token be reloaded before re-opening after this `reconnect` reason — true only for `token-stale` |
   | `retry/stale-token-reason` | the string `"token-stale"`, shared by the 401 body and the `reconnect` frame |
 
-  Nothing else in either namespace is a project's to call; the parser, the backoff state and
-  the handler setters are the module's own. The same holds for `bangmod.http-api.request`
-  (0.7.0, `.cljc`): the request lifecycle — numbering, the stale-token retry, writing to the
-  slot and the channel — split out so the library unit-tests it; it is not a project's to call.
+  Everything else in those two namespaces, and all of `bangmod.http-api.internal` and
+  `bangmod.http-api.request`, is the module's own.
 
 ## bangmod.form
 
@@ -373,15 +386,16 @@ submission body); the `:value` also passed is a Date, which react-datepicker ign
 ### Submitting
 
 ```clojure
-;; Once, in an app-level ns — the app's one `raw-execute`:
-(defn ch->promise [ch] (js/Promise. (fn [resolve _] (a/take! ch resolve))))
-
+;; Once, in an app-level ns — the app's one `raw-execute` (a = clojure.core.async):
 (defn submit-request
-  "Fires the request; a promise of nil on success, of the error message on failure."
+  "Fires the request. A promise of nil on success, of an error message on failure."
   [api endpoint opts]
-  (-> (ch->promise (http-api/raw-execute api endpoint opts))
-      (.then (fn [{:keys [success? data]}]
-               (when-not success? (or (get-in data [:response :message]) "Request failed"))))))
+  (js/Promise.
+    (fn [resolve _]
+      (a/take! (http-api/raw-execute api endpoint opts)
+               (fn [{:keys [success? data]}]
+                 (resolve (when-not success?
+                            (or (get-in data [:response :message]) "Request failed"))))))))
 
 ;; In the view:
 (let [login-form (form/create-form :login)

@@ -8,7 +8,7 @@ pom.xml.asc
 .nrepl-port
 .calva/
 .lsp/
-.clj-kondo/.cache/
+.clj-kondo/
 .idea/
 *.iml
 .DS_Store

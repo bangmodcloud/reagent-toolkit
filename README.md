@@ -31,7 +31,10 @@ the gotchas worth knowing before you rely on it.
    :changes {:method :sse :uri "/api/account/me"}})
 (let [account (http-api/execute :account :get)]        ; fires once, returns a reaction
   (fn [] [:div (:name (:data @account))]))
-(http-api/subscribe :account :changes {:on-message #(rf/dispatch [:account/update %])})
+(defn account-live []
+  (r/with-let [live (http-api/execute :account :changes)]   ; opens the stream once
+    [:div (:name (:data @live))]                            ; the latest frame
+    (finally (http-api/unsubscribe! live))))
 
 ;; router: each feature registers its own routes; one panel renders whichever matched
 (router/register-routes ["" {"/dashboard" [:dashboard dashboard-view]}])

@@ -14,19 +14,41 @@
   [a-sent path]
   (get-in (swap! a-sent update-in path (fnil inc 0)) path))
 
+(defn latest
+  "The number of the latest request sent to the endpoint at `path`."
+  [a-sent path]
+  (get-in @a-sent path))
+
 (defn latest?
   "Is request `n` still the latest sent to the endpoint at `path`?"
   [a-sent path n]
-  (= n (get-in @a-sent path)))
+  (= n (latest a-sent path)))
 
 (defn into-slot
-  "The slot's next value once `result` arrives. The slot keeps the last GOOD :data across
-   failures — a UI bound to the reaction must not go blank because one refresh failed. The
-   failure itself lands under :error."
-  [prev result]
+  "The slot's next value once the `result` of request `n` arrives. The slot keeps the last
+   GOOD :data across failures — a UI bound to the reaction must not go blank because one
+   refresh failed. The failure itself lands under :error.
+
+   Which request answered, and which one the :data is from, go along as metadata for
+   `answer-since`. Metadata, so that they change together with the value and no reader of
+   the slot sees them."
+  [prev n result]
   (if (:success? result)
-    result
-    (assoc (or prev {}) :success? false :error (:data result))))
+    (with-meta result {::answered n ::data-from n})
+    (with-meta (assoc (or prev {}) :success? false :error (:data result))
+               {::answered n ::data-from (::data-from (meta prev) 0)})))
+
+(defn answer-since
+  "What the sender of request `n` sees of the slot: nil until request `n`, or a later one, has
+   answered, and never :data that an earlier request brought. The slot itself outlives its
+   readers, so without this a screen would open on what was there before it: another id's
+   answer, or the previous user's, for good if its own request fails."
+  [slot n]
+  (let [{::keys [answered data-from]} (meta slot)]
+    (cond
+      (< (or answered 0) n)  nil
+      (< (or data-from 0) n) (dissoc slot :data)
+      :else                  slot)))
 
 (defn send!
   "Sends one request and returns a `chan 1` that receives its result.
@@ -45,7 +67,7 @@
         c (a/chan 1)
         deliver! (fn [result]
                    (when (latest? a-sent path n)
-                     (swap! a-data update-in path into-slot result))
+                     (swap! a-data update-in path into-slot n result))
                    (a/put! c result))]
     (fire! (fn [result]
              (cond

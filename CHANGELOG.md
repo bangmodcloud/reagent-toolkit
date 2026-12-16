@@ -2,10 +2,60 @@
 
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and the project uses [unified versioning](README.md#versioning): every module is
+and the project uses [unified versioning](README.md#design): every module is
 released at the same version number.
 
 ## [Unreleased]
+
+## [0.9.0] - 2026-12-17
+
+### Changed
+
+- **http-api:** every SSE stream has its own state, and its handle derefs to that. Before, all
+  streams on an endpoint shared the endpoint's one slot, which closing a stream did not clear.
+  So a stream opened for another id, or after another user logged in, showed the previous one's
+  last frame until its own arrived, and two streams open on one endpoint showed each other's
+  frames. Now `(:data @handle)` is `nil` until that stream's own first frame.
+  - `:message-count` counts one stream's frames. It starts at 0 each time `execute` or
+    `subscribe` opens a stream; a reconnect does not reset it.
+  - The handle derefs to the full state map from the start (`:connected? false`, `:data nil`),
+    not to `nil` until the endpoint's first connection opened or failed.
+- **http-api:** an `:sse` endpoint's slot, which `get-data-reaction` and `[:_http-api :data]` in
+  app-db read, shows the **newest stream still open** on the endpoint and is `nil` when none is.
+  Before, it kept the last frame after the stream was closed. A stream that a 401 has ended is no
+  longer open: its handle keeps `:error "unauthorized"`, the slot moves on.
+- **http-api:** what `execute` returns for a request starts empty. It is `nil` until that request
+  has answered, and never shows what the endpoint answered before it. Before, it was the endpoint's
+  slot, so a screen opened for another id, or after another user logged in, showed the previous
+  answer until its own arrived, and kept showing it if its own request failed. It still follows the
+  requests sent to the endpoint later, as before, so a Retry button or a refresh from elsewhere
+  reaches it. The slot itself, which `get-data-reaction` and app-db read, is unchanged.
+
+  **Migration** for requests:
+  - A screen opened a second time shows its loading state again, not the last answer. To show the
+    last answer at once, whoever it was fetched for, read `get-data-reaction`.
+  - Remove code that noted the old value at mount (`before @x`) to tell it from the new one. It
+    still works, as the old value is now `nil`.
+
+  **Migration** for `:sse` endpoints:
+  - A component that renders `(:data @handle)` needs no change if it has a loading state: where
+    it used to show the previous stream's frame, it now has `nil`. A loading check on the handle
+    itself, `(if @handle ...)` or `(nil? @handle)`, must look at `(:data @handle)` instead.
+  - Code that reads the slot must not count on the last frame outliving its stream, and it sees
+    `nil` data when a second stream opens on the endpoint, until that one's first frame. Pass the
+    handle's value down instead, or keep one stream open in a component that stays mounted. A
+    component that opens the stream only while the slot is empty now re-opens it in a loop.
+  - Remove code that worked around the shared slot. Copying frames into an atom from
+    `:on-message` is no longer needed. Neither is noting `:message-count` right after opening and
+    waiting for it to advance, though that still works. A count noted from one stream and
+    compared with a later one's does **not** work any more, because the later one starts at 0.
+
+### Fixed
+
+- **http-api:** the error for `raw-execute` on an `:sse` endpoint names the function to use.
+- **form:** the request example in the `create-form-submission` docstring and in `docs/form.md`
+  has a fallback message. Copied as it was, it reported a network failure as success, and so did
+  the quick start in `docs/form.md` when the server answered `"message": null`.
 
 ## [0.8.0] - 2026-11-02
 
@@ -205,7 +255,8 @@ No behaviour change: `internal/parse`, navigation and `url-for` are unchanged.
 - Initial extraction of `reagent-form`, `reagent-http-api` and `reagent-router`
   into a three-module repo.
 
-[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.5.1...v0.6.0

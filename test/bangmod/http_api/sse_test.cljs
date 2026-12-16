@@ -183,6 +183,120 @@
       (is (true? (:connected? (sse/mark-open nil))))
       (is (= "boom" (:error (sse/mark-error nil "boom")))))))
 
+(def ^:private path [:api :changes])
+
+(defn- endpoint
+  "A fresh slot store with no stream open, plus a log of the :data the endpoint's slot has
+   shown, so a test can assert a frame never showed there, not merely that it was replaced."
+  []
+  (let [a-data (atom {})
+        shown (atom [])]
+    (add-watch a-data ::log (fn [_ _ _ new] (swap! shown conj (:data (get-in new path)))))
+    {:a-data a-data :a-open (atom {}) :shown shown}))
+
+(defn- slot [{:keys [a-data]}] (get-in @a-data path))
+
+(defn- open! [ep]
+  (let [state (atom (sse/initial-state))]
+    (sse/open-stream! ep path state)
+    state))
+
+(defn- frame! [ep state data]
+  (sse/update-stream! ep path state #(sse/apply-message % data)))
+
+(deftest one-stream-test
+  (let [ep (endpoint)
+        a  (open! ep)]
+    (is (= (sse/initial-state) @a (slot ep)) "open, with nothing received yet")
+    (frame! ep a {:id 1})
+    (is (= {:id 1} (:data @a) (:data (slot ep))))
+    (is (= 1 (:message-count @a) (:message-count (slot ep))))
+    (sse/close-stream! ep path a)
+    (is (nil? (slot ep)) "no stream open, nothing in the slot")
+    (is (= {:id 1} (:data @a)) "the closed stream's own state is left as it was")))
+
+(deftest later-stream-starts-empty-test
+  (testing "another user logs in after the first one's stream was closed"
+    (let [ep    (endpoint)
+          alice (open! ep)]
+      (frame! ep alice {:name "Alice"})
+      (sse/close-stream! ep path alice)
+      (reset! (:shown ep) [])
+      (let [bob (open! ep)]
+        (is (nil? (:data @bob)))
+        (is (= 0 (:message-count @bob)) "each stream counts its own frames")
+        (frame! ep bob {:name "Bob"})
+        (is (= {:name "Bob"} (:data @bob)))
+        (is (= [nil {:name "Bob"}] @(:shown ep)) "Alice never showed in the slot again")))))
+
+(deftest streams-open-together-test
+  (let [ep (endpoint)
+        a  (open! ep)
+        _  (frame! ep a {:id "a"})
+        b  (open! ep)]
+    (is (nil? (:data @b)) "b has received nothing, whatever a has")
+    (is (= @b (slot ep)) "the slot shows the newest stream")
+    (frame! ep a {:id "a" :v 2})
+    (is (= {:id "a" :v 2} (:data @a)))
+    (is (nil? (:data @b)) "a's frame does not reach b")
+    (is (nil? (:data (slot ep))) "nor the slot, which shows b")
+    (frame! ep b {:id "b"})
+    (is (= {:id "a" :v 2} (:data @a)) "b's frame does not reach a")
+    (testing "closing the newest falls back to the one still open, as it is now"
+      (sse/close-stream! ep path b)
+      (is (= @a (slot ep)))
+      (frame! ep a {:id "a" :v 3})
+      (is (= {:id "a" :v 3} (:data (slot ep)))))))
+
+(deftest keyed-remount-test
+  (testing "the new id's stream opens before the old one is closed, with an old frame waiting"
+    (let [ep  (endpoint)
+          old (open! ep)
+          _   (frame! ep old {:id 1})
+          new (open! ep)]
+      (reset! (:shown ep) [])
+      (frame! ep old {:id 1 :late true})
+      (sse/close-stream! ep path old)
+      (is (= (sse/initial-state) @new (slot ep)) "still loading")
+      (frame! ep new {:id 2})
+      (is (= {:id 2} (:data @new) (:data (slot ep))))
+      (is (= [{:id 2}] (remove nil? @(:shown ep))) "the late frame never showed"))))
+
+(deftest close-stream-test
+  (testing "closing an older stream leaves the slot alone"
+    (let [ep (endpoint) a (open! ep) b (open! ep)]
+      (frame! ep b {:id "b"})
+      (sse/close-stream! ep path a)
+      (is (= @b (slot ep)))))
+  (testing "closing twice changes nothing"
+    (let [ep (endpoint) a (open! ep)]
+      (sse/close-stream! ep path a)
+      (let [b (open! ep)]
+        (frame! ep b {:id "b"})
+        (sse/close-stream! ep path a)
+        (is (= @b (slot ep)))
+        (frame! ep b {:id "b" :v 2})
+        (is (= {:id "b" :v 2} (:data (slot ep))) "b still writes to the slot"))))
+  (testing "a closed stream cannot write to the slot"
+    (let [ep (endpoint) a (open! ep)]
+      (sse/close-stream! ep path a)
+      (frame! ep a {:id "a"})
+      (is (nil? (slot ep)))))
+  (testing "a stream the server ended with a 401 keeps its error, and the slot moves on"
+    (let [ep (endpoint) a (open! ep) b (open! ep)]
+      (frame! ep a {:id "a"})
+      (frame! ep b {:id "b"})
+      (sse/close-stream! ep path b)
+      (sse/update-stream! ep path b #(sse/mark-error % "unauthorized"))
+      (is (= "unauthorized" (:error @b)))
+      (is (= @a (slot ep)))))
+  (testing "endpoints do not affect each other"
+    (let [ep (endpoint) a (open! ep) other (atom (sse/initial-state))]
+      (frame! ep a {:id "a"})
+      (sse/open-stream! ep [:api :other] other)
+      (sse/close-stream! ep [:api :other] other)
+      (is (= @a (slot ep))))))
+
 (deftest backoff-test
   (is (= [1000 2000 4000 8000 16000 30000] (mapv sse/backoff-ms (range 6))))
   (testing "capped at 30s, and stays capped"

@@ -1,6 +1,7 @@
 (ns bangmod.http-api.sse
   "The testable half of `:method :sse`: URL building, the event-stream parser, the
-   response -> action decision and the `a-data` state transitions.
+   response -> action decision, a stream's state transitions and which stream an endpoint's
+   slot shows.
 
    It exists as its own namespace because `bangmod.http-api.internal` requires `ajax.core`,
    which touches `js/XMLHttpRequest` at load time and so may not load under `:node-test`.
@@ -165,7 +166,7 @@
     (= 401 status) :session-over
     :else :backoff))
 
-;; --- the `a-data` value, which `make-reaction` REPLACES ----------------------
+;; --- one stream's state ---------------------------------------------------------
 ;;
 ;; `:data` is the latest frame, under the same key an `execute` slot uses for its body, so a
 ;; component bound to `(:data @x)` reads the same way whether `x` came from a request or a
@@ -174,7 +175,7 @@
 ;; `:message-count` is the field that earns its place: two consecutive messages can be `=` (a
 ;; snapshot resent after a reconnect, or a value that changed and changed back), and a
 ;; reaction over an equal value does not re-fire — without the counter that second message
-;; would be invisible to any consumer reading `a-data` reactively. Appending to a vector was
+;; would be invisible to any consumer reading the state reactively. Appending to a vector was
 ;; the alternative and grows without bound on a long-lived connection.
 
 (defn initial-state []
@@ -194,6 +195,49 @@
 
 (defn mark-error [state message]
   (assoc (or state (initial-state)) :sse? true :connected? false :error message))
+
+;; --- which stream the endpoint's slot shows -------------------------------------
+;;
+;; Each stream keeps its state in an atom of its own (`state` below, what its handle derefs
+;; to). Streams on one endpoint overlap: two components show two ids, or a remount opens the
+;; new stream before Reagent has closed the old one. With one shared state the frames of one
+;; would show up as the other's, and a closed stream's last frame as the next one's first.
+;;
+;; The endpoint still has its single slot in `a-data`, for readers that hold no handle
+;; (`get-data-reaction`, app-db). It shows the newest stream still open, and is nil when none
+;; is. `a-open` is {[api-name endpoint-name] [state ...]}, oldest first.
+;;
+;; A state is read with `(swap! state identity)`, never a deref: opening and closing can run
+;; while a component renders, and a deref would subscribe that component to the state.
+
+(defn- newest [a-open path]
+  (peek (get @a-open path)))
+
+(defn update-stream!
+  "Applies `f` to one stream's `state`, and shows the result in the endpoint's slot if that
+   stream is the newest one open."
+  [{:keys [a-data a-open]} path state f]
+  (let [value (swap! state f)]
+    (when (identical? state (newest a-open path))
+      (swap! a-data assoc-in path value))))
+
+(defn open-stream!
+  "Makes `state` the newest stream open on the endpoint at `path`, so the slot shows it, not
+   what an earlier stream left there."
+  [{:keys [a-open] :as store} path state]
+  (swap! a-open update path (fnil conj []) state)
+  (update-stream! store path state identity))
+
+(defn close-stream!
+  "Takes `state` off the endpoint's open streams. If the slot was showing it, the slot falls
+   back to the newest one left, or to nil. Closing twice changes nothing."
+  [{:keys [a-data a-open]} path state]
+  (let [shown? (identical? state (newest a-open path))]
+    (swap! a-open update path (fn [open] (into [] (remove #(identical? state %)) open)))
+    (when shown?
+      (swap! a-data assoc-in path (some-> (newest a-open path) (swap! identity))))))
+
+;; --- reconnect timing -----------------------------------------------------------
 
 (defn backoff-ms
   "Reconnect delay for `attempt` (0-based), capped at 30 s. `attempt` is reset by every

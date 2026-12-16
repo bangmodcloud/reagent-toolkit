@@ -9,7 +9,8 @@
        (let [{:keys [email password]} values]
          (dispatch (-> (ch->promise (http-api/raw-execute :auth :login {:params {...}}))
                        (.then (fn [{:keys [success? data]}]
-                                (when-not success? (:message data))))))))
+                                (when-not success?
+                                  (or (get-in data [:response :message]) \"Login failed.\"))))))))
 
    The binding vector is exactly `[form values dispatch]` — each may destructure. The body
    runs once per valid submit (every field touched, none in error, no submission already

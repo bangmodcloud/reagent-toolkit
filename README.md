@@ -31,9 +31,13 @@ the gotchas worth knowing before you rely on it.
    :changes {:method :sse :uri "/api/account/me"}})
 (let [account (http-api/execute :account :get)]        ; fires once, returns a reaction
   (fn [] [:div (:name (:data @account))]))
+;; `frame` holds only what this stream received. `(:data @live)` reads the endpoint's shared slot,
+;; which closing a stream does not clear: after a new login it still has the last user's frame.
 (defn account-live []
-  (r/with-let [live (http-api/execute :account :changes)]   ; opens the stream once
-    [:div (:name (:data @live))]                            ; the latest frame
+  (r/with-let [frame (r/atom nil)
+               live  (http-api/execute :account :changes    ; opens the stream once
+                                       {:on-message #(reset! frame %)})]
+    [:div (if-let [acct @frame] (:name acct) "Loading...")]
     (finally (http-api/unsubscribe! live))))
 
 ;; router: each feature registers its own routes; one panel renders whichever matched

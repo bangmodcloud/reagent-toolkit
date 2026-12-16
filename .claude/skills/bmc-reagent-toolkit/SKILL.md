@@ -19,8 +19,8 @@ source under `modules/*/src/bangmod/` only when something here doesn't cover it.
 They do not depend on each other — add only what the task needs.
 
 > **The concept, in one paragraph.** `http-api` is declarative: a component `execute`s an
-> endpoint and renders the reaction (or, on an `:sse` endpoint, the stream handle's latest
-> frame); a command is a `bangmod.form` submission whose body fires the request and reports the
+> endpoint and renders the reaction (or, on an `:sse` endpoint, the frames its own stream
+> delivers); a command is a `bangmod.form` submission whose body fires the request and reports the
 > outcome to `dispatch`. `raw-execute` is the channel-returning primitive those two are built
 > on — an app needs it in exactly one place, the fn that turns it into the promise a
 > submission body dispatches. An "event layer" that `go`es, `raw-execute`s and dispatches is
@@ -66,8 +66,11 @@ Boot order is the one rule: every feature calls `register-routes` first, then th
   `{:query {:tab "logs"}}` as a final map arg for a query string.
 - `(router/match-path "/projects/42?tab=logs")` (0.8.0) →
   `{:handler :project-detail :route-params {:id "42"} :query-params {:tab "logs"}}` — always
-  those three keys, both param maps `{}` when empty and holding strings — or `nil` when no
-  table matches. It is the same match navigation makes (first-registered wins, as on screen),
+  those three keys, both param maps `{}` when empty — or `nil` when no table matches.
+  `:query-params` values are always strings. A `:route-params` value has the type its bidi
+  pattern gives it: a plain `:id` is a string, while with `["/orders/" [long :id]]` the path
+  `"/orders/42"` gives `{:id 42}`, a number (and `"/orders/abc"` does not match).
+  It is the same match navigation makes (first-registered wins, as on screen),
   needs only `register-routes` (no `start!`, no `js/window`) and changes no state. It is how a
   route table is tested: "this URL opens that screen, with these params".
 - `@router/atom-params`, `@router/atom-query-params`, `@router/atom-matched-route` —
@@ -148,7 +151,8 @@ placeholders, values percent-encoded), `:request-format` / `:response-format`
   Never call it inside a render fn — that re-fires / re-opens on every render.
   On an `:sse` endpoint `execute` is `subscribe`: it opens the stream and returns the handle,
   which derefs to `{:sse? true :connected? bool :data <latest frame> :message-count n :error
-  msg-or-nil}` — so `(:data @x)` reads the same for a request and a stream.
+  msg-or-nil}`. That is the endpoint's shared slot, so its `:data` can be a previous stream's
+  frame; render a stream from its own `:on-message` (see *The canonical SSE pattern*).
 - **`(a/<! (http-api/execute ...))` is a bug.** `execute` returns a reaction (or a stream
   handle), and neither is a channel: the request goes out, then the take throws inside the `go`
   block and nothing after it runs. Deref what `execute` returns; take only from `raw-execute`.
@@ -206,11 +210,15 @@ behaviour depends on them:
   doubling, capped at 30 s), **re-reading the token from the provider at every open**. A server
   `retry:` raises the backoff's floor; it never makes a re-open faster.
 - **A `reconnect` event means the server closed on purpose** — its own deadline, or load
-  shedding. This is a server contract: its data is `{"reason": "..."}`. Re-opening *is* the
-  resume: the first frame on the new connection carries current state, so whatever was missed
-  is replaced rather than replayed. There is no cursor to manage — the module does send
-  `Last-Event-ID` on a re-open once the server has sent an `id:`, so a server that never writes
-  `id:` never sees one.
+  shedding. This is a server contract: its data is `{"reason": "..."}`.
+- **The module re-opens the connection; what the new one delivers is up to the server.** A
+  **snapshot stream** sends the current state as the first frame of *every* connection, so
+  whatever was missed is replaced rather than replayed and the screen is current again by
+  itself. That is a contract the server has to keep, and to leave no gap it must start listening
+  for changes before it reads the state it sends. The module neither asks for a snapshot nor
+  checks for one: on a server that only sends changes as they happen, events from the gap are
+  lost and the screen stays stale, unless the server replays them from `Last-Event-ID` (sent on
+  a re-open once the server has sent an `id:`).
 - **`token-stale` is the one reason a plain re-open cannot recover from.** The new connection
   would read the same token and be refused again, in a loop, so the token is reloaded first.
   Every other reason (`token-expired`, `subscriber-dropped`, ...) re-opens on the backoff
@@ -220,31 +228,45 @@ behaviour depends on them:
 
 ### The canonical SSE pattern
 
-A stream is opened where the screen mounts and closed where it unmounts; its handle derefs
-to the latest frame, so the screen reads it like any other `execute` result. Each read the
-screen keeps watching is its own stream — there is no dependent plain read to refresh on
-`:on-open`, and the server subscribes before writing its first byte, so the first frame after
-a (re)connect is the current state:
+A stream is opened where the screen mounts and closed where it unmounts. Its `:on-message`
+keeps the latest frame in an atom local to that mount, and the screen shows a loading state
+until the first one arrives. Each read the screen keeps watching is its own stream. The pattern
+assumes **snapshot streams**: the server sends the current state first on every connection (see
+above), which is what lets the screen do without a plain read, on mount or on `:on-open`:
 
 ```clojure
 (defn account-page []
-  (r/with-let [changes (http-api/execute :account :changes)           ; :sse → opens the stream
-               history (http-api/execute :account :history-changes)]  ; a second read, a second stream
+  (r/with-let [account (r/atom nil)                                 ; each stream's own latest frame
+               ledger  (r/atom nil)
+               changes (http-api/execute :account :changes          ; :sse → opens the stream
+                                         {:on-message #(reset! account %)})
+               history (http-api/execute :account :history-changes  ; a second read, a second stream
+                                         {:on-message #(reset! ledger %)})]
     [:div
-     [:p "Balance: " (:balance (:data @changes))]
-     [:p "Entries: " (count (:entries (:data @history)))]]
+     [:p "Balance: " (if-let [a @account] (:balance a) "Loading...")]
+     [:p "Entries: " (if-let [l @ledger] (count (:entries l)) "Loading...")]]
     (finally (http-api/unsubscribe! changes)
              (http-api/unsubscribe! history))))
 ```
 
-**The frame stays in the endpoint's slot; do not copy it into app-db.** A component that did
-not open the stream reads the same slot with
-`@(http-api/get-data-reaction :account :changes)`. `:on-message` is for reacting to a frame,
-such as settling a command still waiting for its outcome, not for storing it.
+**Do not render `(:data @changes)` here.** The handle reads the endpoint's shared slot, which
+`unsubscribe!` does not clear: after Alice logs out and Bob logs in, Bob's new handle derefs to
+Alice's last frame until his own first frame arrives. The local atom starts empty on each mount
+and only its own stream writes to it.
+
+**A screen for an id, or one that stays mounted across a login, also needs a `:key`**:
+`^{:key id} [project-live id]`, with `{:path-params {:id id} :on-message #(reset! frame %)}`
+inside `project-live`. `with-let` opens once per mount, so only a remount gives the new id a new
+stream and a new atom.
+
+**Keep the frame local; do not copy it into app-db.** Pass it to child components as an
+argument. `@(http-api/get-data-reaction :account :changes)` reads the shared slot from anywhere,
+so use it only where a previous id's or user's frame cannot be there. `:on-message` may also
+react to a frame, such as settling a command still waiting for its outcome.
 
 `:on-open` fires on EVERY (re)connection, including the first; use it for connection status (a
-"connected" indicator), not for loading — a load there is a re-read the stream already makes
-unnecessary.
+"connected" indicator), not for loading — on a snapshot stream the first frame already carries
+what a load would fetch.
 
 ### Sharp edges
 
@@ -260,9 +282,13 @@ unnecessary.
   `:success? false` and puts the failure under `:error` there; a superseded call that fails
   leaves the slot alone. The channel result is the raw failure either way.
 - **`unsubscribe!` does not clear the slot.** A stream re-opened for another id, or another
-  user, derefs to the previous one's last frame until its own first frame arrives. Take
-  `(:message-count @handle 0)` right after opening, and treat `:data` as not loaded until the
-  count has passed it.
+  user, derefs to the previous one's last frame until its own first frame arrives. Render from
+  an atom its own `:on-message` fills, as in the canonical pattern.
+- **`:message-count` cannot tell two streams apart.** It counts the frames written to the
+  endpoint's shared slot, whichever stream they came from. When a `:key` change remounts a
+  component, the new stream opens before the old one's `finally` runs, so a waiting frame of the
+  old id can still raise the count after the new component read it. Use it only to notice that a
+  frame arrived when its value equals the last one.
 - `raw-execute` on an `:sse` endpoint throws — a stream has no single result — as does
   `subscribe` on a non-`:sse` one. `execute` accepts both (0.3.0+).
 - The registries — forms, api-specs, route tables — are `defonce`, so they survive a

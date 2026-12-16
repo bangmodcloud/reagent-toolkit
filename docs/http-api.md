@@ -51,22 +51,32 @@ call sits outside the render fn. The slot holds the answer to the latest request
 endpoint: an answer to an earlier request never replaces it, whichever order the answers
 arrive in (see Gotchas).
 
-On an `:sse` endpoint `execute` opens the stream instead and returns the subscription handle,
-which derefs the same way — `(:data @x)` is the latest frame. A stream has to be closed when
-the component goes, so the shape that fits both cases is `r/with-let` with a `finally`. Make
-this your default for rendering an endpoint:
+On an `:sse` endpoint `execute` opens the stream instead and returns the subscription handle.
+A stream has to be closed when the component goes, so open it in `r/with-let` and close it in
+the `finally`. Make this your default for rendering a stream:
 
 ```clojure
 (defn account-live []
-  (r/with-let [live (http-api/execute :account :changes)]   ; opens once, here
-    [:div (:name (:data @live))
-     (when-not (:connected? @live) [:span "reconnecting…"])]
-    (finally (http-api/unsubscribe! live))))                ; no-op for a plain request
+  (r/with-let [frame (r/atom nil)                           ; the latest frame of *this* stream
+               live  (http-api/execute :account :changes    ; opens once, here
+                                       {:on-message #(reset! frame %)})]
+    (if-let [acct @frame]
+      [:div (:name acct)
+       (when-not (:connected? @live) [:span "reconnecting…"])]
+      [:div "Loading..."])
+    (finally (http-api/unsubscribe! live))))
 ```
 
-The SSE handle derefs to `{:sse? true :connected? bool :data <latest frame> :message-count n
-:error <message or nil>}`; `unsubscribe!` on anything that isn't a subscription is a no-op,
-so the `finally` line is the same whichever method the endpoint has.
+The handle derefs to `{:sse? true :connected? bool :data <latest frame> :message-count n
+:error <message or nil>}`, so `(:data @live)` is a frame too, but not necessarily one from this
+stream. It reads the endpoint's shared slot, and closing a stream does not clear that. When
+Alice logs out and Bob logs in without a page reload, Bob's new stream derefs to Alice's last
+frame until his own first frame arrives. `frame` starts empty on every mount and only this
+stream writes to it, so Bob sees "Loading..." instead. See
+[Switching id or user](#switching-id-or-user).
+
+`unsubscribe!` on anything that isn't a subscription is a no-op, so the `finally` line is the
+same whichever method the endpoint has.
 
 ### Auth
 
@@ -114,7 +124,7 @@ stays closed (see [Reconnecting](#reconnecting)).
 | Function | Description |
 | --- | --- |
 | `(defapi api-name options endpoints-spec)` | Declares one named REST/SSE API. `options` is `{:base-url "..."}`. `endpoints-spec` is `endpoint-name -> spec` — see below. |
-| `(execute api-name endpoint-name opts?)` | Request endpoint: fires it, returns the endpoint's reaction (`raw-execute` + `get-data-reaction`), `opts` as for `raw-execute`. `:sse` endpoint: opens the stream, returns the subscription handle, `opts` as for `subscribe`. Either way `(:data @x)` is the latest body/frame — deref it in a component. |
+| `(execute api-name endpoint-name opts?)` | Request endpoint: fires it, returns the endpoint's reaction (`raw-execute` + `get-data-reaction`), `opts` as for `raw-execute`. `:sse` endpoint: opens the stream, returns the subscription handle, `opts` as for `subscribe`. Either way `(:data @x)` is the latest body/frame in the endpoint's shared slot, whichever call or stream put it there. |
 | `(raw-execute api-name endpoint-name opts?)` | Fires one request, returns a channel with `{:success? bool :data ...}`. `opts`: `:path-params` (fills `:param` in the URI), `:params` (query/body), `:body` (a prebuilt body sent as-is — a `js/FormData` for multipart; wins over `:params` and `:request-format`), `:headers` (overrides the auto-injected token for that call). The channel always delivers this request's own result, even when a later request has superseded it for the slot. The reaction/re-frame slot holds the answer to the latest request sent to the endpoint, and keeps the last successful `:data` across failures — a failed latest call sets `:success? false` and puts the failure under `:error` there. |
 | `(subscribe api-name endpoint-name opts?)` | Opens a live subscription against an `:sse` endpoint, returns a handle that derefs to `{:sse? true :connected? bool :data <latest frame> :message-count n :error msg-or-nil}`. `opts`: `:path-params`, `:params` (query parameters), `:on-open` (0-arg, on every connection including the first — see Gotchas), `:on-message` (1-arg, parsed frame data), `:on-error` (1-arg, message string), `:events` (extra named SSE event types delivered to `:on-message`, default `["changed"]` — unnamed frames always arrive). |
 | `(unsubscribe! handle)` | Closes the connection, cancels any pending reconnect. Safe on an already-closed handle; a no-op on anything that isn't a subscription (a plain-request reaction, `nil`), so a component can pass whatever `execute` returned. |
@@ -247,9 +257,10 @@ token goes in the `Authorization` header, as for a request — never in the URL.
 - `:on-open` — `(fn [])`, called on **every** connection including the first, once the server
   has accepted it and before any of its frames is delivered. Use it for connection status.
 - `:on-message` — `(fn [data])`, called once per delivered frame, after the frame is in the
-  slot: `(:data @handle)` already holds it, so there is nothing to copy elsewhere. Use it for
-  an action the frame triggers, such as clearing a command's pending state. `data` is
-  the frame's `data` parsed as JSON (keywordized), or the raw string if it isn't JSON.
+  slot. Use it to keep the frame in the component that renders it, as `account-live` does, or
+  for an action the frame triggers, such as clearing a command's pending state. There is no
+  need to copy it into the app-db: after `init` the slot is mirrored there. `data` is the
+  frame's `data` parsed as JSON (keywordized), or the raw string if it isn't JSON.
 - `:on-error` — `(fn [msg])`, called when a connection fails, after the slot has
   `:connected? false` and the same message under `:error`. `msg` is `"HTTP <status>"` (the
   server refused the stream), `"connection lost"` (a network error, or the server ended the
@@ -265,14 +276,18 @@ No callback runs before `subscribe` returns, and none runs after `unsubscribe!`.
 throws is reported to the console; the stream carries on.
 
 `execute` on an `:sse` endpoint is `subscribe`, so it takes the same options. A component that
-renders the stream and also reacts to it is the usual one with a map added:
+renders the stream and also reacts to it is the usual one with more callbacks in the map:
 
 ```clojure
 (defn account-live []
-  (r/with-let [live (http-api/execute :account :changes
-                      {:on-error (fn [msg] (js/console.warn "account stream:" msg))})]
-    [:div (:name (:data @live))
-     (when-not (:connected? @live) [:span "reconnecting…"])]
+  (r/with-let [frame (r/atom nil)
+               live  (http-api/execute :account :changes
+                       {:on-message #(reset! frame %)
+                        :on-error   (fn [msg] (js/console.warn "account stream:" msg))})]
+    (if-let [acct @frame]
+      [:div (:name acct)
+       (when-not (:connected? @live) [:span "reconnecting…"])]
+      [:div "Loading..."])
     (finally (http-api/unsubscribe! live))))
 ```
 
@@ -282,7 +297,9 @@ and pass it to `unsubscribe!` when its owner goes: in `r/with-let`'s `finally`, 
 `:component-will-unmount` if you subscribed in `:component-did-mount`, or in a function like
 `stop!` above when the owner isn't a component. The same slot backs
 `get-data-reaction` and, after `init`, `[:_http-api :data api endpoint]` in the app-db, so
-a component elsewhere can render the stream without holding the handle. `:message-count`
+a component elsewhere can read the stream without holding the handle. It reads the last frame
+from *any* stream on that endpoint, so do this only where a previous id's or user's frame
+cannot be in the slot; otherwise pass the frame down as an argument. `:message-count`
 exists because two consecutive frames can be equal (a snapshot resent after a reconnect) and
 a reaction over an equal value does not re-fire.
 
@@ -296,31 +313,46 @@ handed.
 `unsubscribe!` closes the stream but leaves its slot as it was, `:data` and `:connected?`
 included. The slot belongs to the endpoint, not to one set of `:path-params` or one user, so a
 stream opened for another id, or after another user logs in, derefs to the *previous* one's
-last frame until its own first frame arrives. `:message-count` tells the two apart: it only
-ever goes up, so capture it right after opening and wait for it to advance before rendering
-`:data`.
+last frame until its own first frame arrives. Render from state that belongs to one
+subscription instead: an atom only its `:on-message` writes to.
 
 ```clojure
 (defapi :project {:base-url "https://api.example.com"}
   {:changes {:method :sse :uri "/api/projects/:id"}})
 
 (defn project-live [id]
-  (r/with-let [live (http-api/execute :project :changes {:path-params {:id id}})
-               seen (:message-count @live 0)]          ; captured once, right after opening
-    (if (< seen (:message-count @live 0))
-      [:div (:name (:data @live))]                     ; a frame from this stream
-      [:div "Loading..."])                             ; nil, or the previous id's data
+  (r/with-let [frame (r/atom nil)                      ; this subscription's own latest frame
+               live  (http-api/execute :project :changes
+                       {:path-params {:id id}
+                        :on-message  #(reset! frame %)})]
+    (if-let [project @frame]
+      [:div (:name project)]
+      [:div "Loading..."])                             ; no frame for this id yet
     (finally (http-api/unsubscribe! live))))
 
 (defn project-page [id]
-  ^{:key id} [project-live id])                        ; a new id remounts: old closed, new opened
+  ^{:key id} [project-live id])                        ; a new id is a new component
 ```
 
-The `:key` matters: `r/with-let` opens the stream once per mount, so without it a new `id`
-would keep the old stream. Key by user id the same way if the component stays mounted across a
-change of user. On a stream that sends nothing until something changes, this shows "Loading..."
-until that first change. It covers one stream *replacing* another; two streams open on the same
-endpoint at the same time write to the same slot, and the count cannot separate them.
+Both parts are needed:
+
+- **The `:key` remounts the component.** `r/with-let` runs its bindings once per mount, so
+  without the key a new `id` would keep the old stream and the old frame. With it, a new `id`
+  gets a new atom and a new stream, and the old component's `finally` closes the old one. Key by
+  user id the same way if the component stays mounted across a change of user.
+- **The atom keeps the two streams apart while they overlap.** On a remount the new component
+  renders, and opens its stream, *before* the old one's `finally` runs. A frame of the old id
+  that was already waiting can still be processed in between. It lands in the old component's
+  atom, which is no longer on screen. After `unsubscribe!` nothing more is delivered.
+
+Do not use `:message-count` for this. It counts the frames written to the endpoint's slot, from
+every stream on that endpoint, so a late frame of the old id raises it exactly as the first
+frame of the new one would.
+
+Two components can also keep streams open on the same endpoint for different ids at the same
+time: each renders its own atom. (`:connected?` and `:error` still come from the shared slot.)
+On a stream that sends nothing until something changes, "Loading..." stays until that first
+change.
 
 ### Reconnecting
 
@@ -347,7 +379,7 @@ token would loop.
 What a new connection delivers is the server's choice, not something the library asks for or
 checks. A **snapshot stream** sends the current state as the first frame of every connection,
 so whatever was missed while disconnected is replaced, not replayed, and a component rendering
-`(:data @live)` is current again by itself. For that to leave no gap, the server has to start
+the latest frame is current again by itself. For that to leave no gap, the server has to start
 listening for changes before it reads the state it sends. A server that only sends changes as
 they happen has to make up for the missed ones itself, from `Last-Event-ID`.
 
@@ -356,8 +388,8 @@ they happen has to make up for the missed ones itself, from `Last-Event-ID`.
 - **`:on-open` fires on every connection, not just the first.** Use it for connection status.
   It carries no data: on a snapshot stream the current state is the frame that follows it.
 - **A slot outlives the stream that filled it.** `unsubscribe!` does not clear it, so after a
-  switch of id or user it still holds the previous one's last frame — see
-  [Switching id or user](#switching-id-or-user).
+  switch of id or user it still holds the previous one's last frame. Render a stream from an
+  atom its own `:on-message` fills — see [Switching id or user](#switching-id-or-user).
 - **Always pair `subscribe` (or `execute` on an `:sse` endpoint) with `unsubscribe!`** in
   `component-will-unmount` / `with-let`'s `finally` — a subscription that outlives its
   component leaks a connection and a pending reconnect timer.

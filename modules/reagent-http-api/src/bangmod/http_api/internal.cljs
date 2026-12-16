@@ -150,6 +150,17 @@
                           :handler (fn [[success? response-data]]
                                      (on-result {:success? success? :data response-data})))))})))
 
+(defn answer-reaction
+  "What `core/execute` hands back for a request, made right after sending it: the endpoint's
+   slot from that request on (`request/answer-since`).
+
+   Over `a-data`, not over the endpoint's reaction in `a-reactions`: an answer equal to the one
+   already in the slot would not get through that one, and would leave this one empty."
+  [api-name endpoint-name]
+  (let [path [api-name endpoint-name]
+        n    (request/latest a-sent path)]
+    (ratom/make-reaction (fn [] (request/answer-since (get-in @a-data path) n)))))
+
 ;; --- subscriptions (`:method :sse`) -----------------------------------------
 ;;
 ;; A separate lifecycle from `execute`, which is single-shot end to end: one request, one

@@ -82,7 +82,7 @@ message becomes the form's error.
                                                              {:params {:email email :password password}}))
                           (.then (fn [{:keys [success? data]}]
                                    (when-not success?
-                                     (get-in data [:response :message] "Sign-up failed."))))))))]
+                                     (or (get-in data [:response :message]) "Sign-up failed."))))))))]
     (fn []
       [:form {:on-submit on-submit}
        [:div.form-group
@@ -338,12 +338,13 @@ The body reports the outcome by calling `dispatch` **exactly once** with one of:
 (dispatch (-> (ch->promise (http-api/raw-execute :auth :login {:params values}))
               (.then (fn [{:keys [success? data]}]
                        (when-not success?
-                         (get-in data [:response :message] "Login failed."))))))
+                         (or (get-in data [:response :message]) "Login failed."))))))
 ```
 
 Mapping a response to `nil`-or-message is the whole integration: a promise's `.then` that
-returns `nil` on success and the error string otherwise. Keep the fallback message: a network
-failure has no `:response`, and a bare `nil` would report success. For a core.async channel, a
+returns `nil` on success and the error string otherwise. Keep the fallback, and keep it an
+`or`: a network failure has no `:response` and a server may send `"message": null`, and a bare
+`nil` would report either as success. For a core.async channel, a
 two-line `ch->promise` (see the quick start) is all the bridge you need.
 
 Everything else is a programming error, and is treated as one — the form is marked failed

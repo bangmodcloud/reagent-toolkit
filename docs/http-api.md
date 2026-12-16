@@ -77,18 +77,25 @@ So loading, failure and connection status need no callback. Check them in this o
   (r/with-let [live (http-api/execute :account :changes)]
     (let [{:keys [data error connected?]} @live]
       (cond
-        data  [:div (:name data)
-               (when-not connected? [:span "reconnecting…"])]
-        error [:div "Could not load the account: " error]
-        :else [:div "Loading..."]))
+        (= "unauthorized" error) [:div "Your session has ended."]
+        data                     [:div (:name data)
+                                  (when-not connected? [:span "reconnecting…"])]
+        error                    [:div "Could not load the account: " error]
+        :else                    [:div "Loading..."]))
     (finally (http-api/unsubscribe! live))))
 ```
 
-Without the `error` branch, a load that fails says "Loading..." for as long as it keeps failing.
-A stream's `:error` is a string, and the library reconnects by itself, except after
-`"unauthorized"` (see [Reconnecting](#reconnecting)). A request is not sent again, and its
-`:error` is a map: show `(get-in error [:response :message])` if your server sends one, with a
-text of your own for when there was no response at all.
+- **`"unauthorized"` comes first.** It is the one error after which the library does not reconnect
+  (see [Reconnecting](#reconnecting)), and the stream's last `:data` is still there: checked later,
+  the screen would say "reconnecting…" for good. An app whose unauthorized handler goes to the
+  login page hardly shows this branch.
+- **Without the `error` branch** a load that fails says "Loading..." for as long as it keeps
+  failing.
+- **A stream's `:error` is a string. A request's is a map:** show
+  `(get-in error [:response :message])` if your server sends one, with a text of your own for when
+  there was no response at all.
+- **A request is not sent again by itself.** A Retry button `execute`s the same endpoint once
+  more: `@x` follows the endpoint's later requests.
 
 ### One component per id
 
@@ -116,15 +123,14 @@ Every stream has its own state. The new id starts at "Loading...", never at the 
 and two ids can be on screen at the same time. The same goes for a change of user: key by user
 id if the component stays mounted across a login.
 
-**A `:key` is not enough for a request endpoint.** It has one slot, shared by every call to it,
-and the slot keeps the last answer, or the last `:error`, while a new request is in flight:
-`execute` for id 2 derefs to id 1's body until id 2 answers. When one request endpoint serves
-several ids or users, either read it as an `:sse` stream, or render an answer only if it is the
-one you asked for:
+A request starts empty in the same way. `@x` is `nil` until this request has answered, and if it
+fails there is an `:error` and no `:data`: what the endpoint answered before this call, for another
+id or another user, never shows. The price is a "Loading..." each time the screen is opened again.
 
-```clojure
-(when (= (str id) (str (:id (:data @project)))) ...)   ; a route's id is a string, JSON's may be a number
-```
+Later requests are another matter: `@x` follows them, whoever sends them and with whatever options.
+Retry and refresh rely on that, and so does a search box that `execute`s again with each new query.
+It also means that one request endpoint cannot show two ids side by side: both components would
+show the latest answer. Use an `:sse` endpoint there.
 
 ### Auth
 
@@ -189,7 +195,7 @@ Four things to get right:
 | Function | Description |
 | --- | --- |
 | `(defapi api-name options endpoints-spec)` | Declares one named REST/SSE API. `options` is `{:base-url "..."}`. `endpoints-spec` is `endpoint-name -> spec` — see below. |
-| `(execute api-name endpoint-name opts?)` | Request endpoint: fires it, returns the endpoint's reaction (`raw-execute` + `get-data-reaction`), `opts` as for `raw-execute`. `:sse` endpoint: opens the stream, returns the subscription handle, `opts` as for `subscribe`. Either way, deref it in a component: `(:data @x)` is the latest body/frame. |
+| `(execute api-name endpoint-name opts?)` | Request endpoint: fires it, returns a reaction that is `nil` until this request answers and follows the endpoint's later requests after that, `opts` as for `raw-execute`. `:sse` endpoint: opens the stream, returns the subscription handle, `opts` as for `subscribe`. Either way, deref it in a component: `(:data @x)` is the latest body/frame. |
 | `(raw-execute api-name endpoint-name opts?)` | Fires one request, returns a channel with `{:success? bool :data ...}`. `opts`: `:path-params` (fills `:param` in the URI), `:params` (query/body), `:body` (a prebuilt body sent as-is — a `js/FormData` for multipart; wins over `:params` and `:request-format`), `:headers` (an `:authorization` here replaces the auto-injected token for that call). The channel always delivers this request's own result, even when a later request has superseded it for the slot. The reaction/re-frame slot holds the answer to the latest request sent to the endpoint, and keeps the last successful `:data` across failures — a failed latest call sets `:success? false` and puts the failure under `:error` there. |
 | `(subscribe api-name endpoint-name opts?)` | Opens a live subscription against an `:sse` endpoint, returns a handle that derefs to this stream's own state, `{:sse? true :connected? bool :data <latest frame> :message-count n :error msg-or-nil}`. `opts`: `:path-params`, `:params` (query parameters), `:on-open` (0-arg, on every connection including the first), `:on-message` (1-arg, parsed frame data), `:on-error` (1-arg, message string), `:events` (the named SSE event types to deliver, default `["changed"]`; a list you pass replaces it, and unnamed frames always arrive). |
 | `(unsubscribe! handle)` | Closes the connection, cancels any pending reconnect, and takes the stream out of the endpoint's slot. The handle keeps its last state. Safe on an already-closed handle; a no-op on anything that isn't a subscription (a plain-request reaction, `nil`), so a component can pass whatever `execute` returned. |
@@ -198,7 +204,7 @@ Four things to get right:
 | `(set-token-stale-handler! f)` | Registers a 0-arg fn returning a channel, called when a 401 carries `{:reason "token-stale"}`. The library waits for one take from that channel, which completes when the channel delivers a value (any value; it is ignored) or closes, then retries the request exactly once. Concurrent stale requests share one reload. No handler registered ⇒ a request's 401 passes through unchanged. An SSE stream refused as `token-stale` reloads through it, then re-opens. See [Auth](#auth). |
 | `(set-unauthorized-handler! f)` | Registers a 1-arg fn called with the failed result when a request comes back 401 for any reason other than `token-stale` — the session is over, not merely out of date. Runs once per such response, beside delivering the result to the caller. Also called once for an SSE stream refused with such a 401, which is then not re-opened. No handler registered ⇒ the 401 passes through unchanged. |
 | `(init)` | Wires re-frame integration: every endpoint's slot is mirrored at `[:_http-api :data api-name endpoint-name]` in the app-db. Optional — `execute`/`raw-execute`/`subscribe`/`get-data-reaction` work without it. |
-| `(get-data-reaction api-name endpoint-name)` | Reagent reaction over an endpoint's slot, without firing anything: `@(http-api/get-data-reaction :account :get)`. A request endpoint's slot holds the answer to the latest request sent to it (an answer to an earlier request never replaces it) and is `nil` before the first one. An `:sse` endpoint's slot shows the newest stream still open on it, and is `nil` when none is ([details](#a-component-without-the-handle)). Throws if the endpoint was never declared. |
+| `(get-data-reaction api-name endpoint-name)` | Reagent reaction over an endpoint's slot, without firing anything: `@(http-api/get-data-reaction :account :get)`. A request endpoint's slot holds the answer to the latest request sent to it (an answer to an earlier request never replaces it) and is `nil` before the first one; unlike what `execute` returns, it also shows what was answered before you asked. An `:sse` endpoint's slot shows the newest stream still open on it, and is `nil` when none is ([details](#a-component-without-the-handle)). Throws if the endpoint was never declared. |
 
 `bangmod.http-api.retry`: the pure decision functions behind the two 401 hooks and the SSE
 reconnect. They are public and safe to call, and they load without ajax or a browser, so you
@@ -280,11 +286,10 @@ success. That promise is what a [form submission](form.md#submitting) dispatches
 The command reports only whether it worked. What it changed reaches the screen through the `:sse`
 endpoint that shows it, here `:changes`; there is no need to `execute` the `:get` again.
 
-For a request endpoint, `execute` is exactly `raw-execute` followed by `get-data-reaction`, so
-`raw-execute` fills the endpoint's slot too, by the same latest-request-wins rule. The channel
-always delivers its own request's result, superseded or not, which is why `submit-request` reads
-the channel and not the slot. A command writes only its own endpoint's slot: `:get` and
-`:changes` keep what they hold until an answer or a frame of their own arrives.
+`raw-execute` fills the endpoint's slot, as `execute` does, by the same latest-request-wins rule.
+The channel always delivers its own request's result, superseded or not, which is why
+`submit-request` reads the channel and not the slot. A command writes only its own endpoint's slot:
+`:get` and `:changes` keep what they hold until an answer or a frame of their own arrives.
 
 ### Uploading a file
 
@@ -422,20 +427,26 @@ they happen has to make up for the missed ones itself, from `Last-Event-ID`.
 
 ## Gotchas
 
-- **A request endpoint's slot outlives the component that filled it.** A later `execute` of the
-  same endpoint, for another id or after another user logged in, derefs to the old answer until
-  the new one arrives, and keeps it if the new request fails. See
-  [One component per id](#one-component-per-id). A stream has no such leftover: each one starts
-  empty.
-- **A request endpoint's slot is "latest request wins".** Only the latest request's answer is
-  written into it: fire `:get` for id 1, then for id 2, and id 1 answering last does not put id 1
-  back on screen. So two concurrent calls to one endpoint with different params cannot both be
-  read off the slot — read each one's result off its `raw-execute` channel.
+- **A request endpoint's slot outlives the component that filled it.** `get-data-reaction` and
+  app-db show the last answer whoever asked for it: after another user logs in, still the previous
+  user's, until a new answer arrives, and its `:data` even after that if the new request fails.
+  What `execute` returns starts empty, so render that.
+- **Requests are "latest request wins".** Only the latest request's answer is shown, by the slot
+  and by what `execute` returned: fire `:get` for id 1, then for id 2, and id 1 answering last does
+  not put id 1 back on screen. So two concurrent calls to one endpoint with different params cannot
+  both be read that way — read each one's result off its `raw-execute` channel.
 - **`:on-open` fires on every connection, not just the first.** It carries no data, and nothing
   needs loading there: on a snapshot stream the current state is the frame that follows it.
 - **Always pair `execute` on an `:sse` endpoint (or `subscribe`) with `unsubscribe!`** in the
   `finally` of the `with-let` — a stream that outlives its component leaks a connection and a
   pending reconnect timer.
+- **A first render that React throws away leaves its stream open.** `r/with-let` opens the stream
+  while rendering, and its `finally` runs on unmount, so a component that never got mounted is
+  never cleaned up. React does this when something else inside the same `Suspense` boundary
+  suspends on the first render, or when something inside the same error boundary throws. Give a
+  part that can suspend a `Suspense` boundary of its own, inside the component that opens the
+  stream. Until the page is reloaded such a stream also counts as open on its endpoint, so
+  `get-data-reaction` can fall back to it; no other stream's own handle ever shows its frames.
 - **A request with a stale token is retried at most once.** A second `token-stale` after the
   reload is delivered to the caller and does *not* call the unauthorized handler: the library does
   not decide that "stale twice" means the session is over. A stream has no caller to hand it to,

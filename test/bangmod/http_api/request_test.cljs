@@ -109,6 +109,102 @@
                    (slot ep))))))
       (done))))
 
+;; What `execute` hands back: the slot as the sender of one request sees it.
+(defn- seen-by
+  "Reads the slot the way `internal/answer-reaction` does for the request just sent."
+  [{:keys [a-sent] :as ep}]
+  (let [n (request/latest a-sent path)]
+    #(request/answer-since (slot ep) n)))
+
+(deftest reader-starts-empty-test
+  (async done
+    (a/go
+      (testing "Alice's answer is in the slot when Bob's screen sends its own request"
+        (let [ep    (endpoint)
+              alice (send! ep)
+              alice-sees (seen-by ep)]
+          (is (nil? (alice-sees)))
+          ((a/<! (:attempts alice)) (ok {:name "Alice"}))
+          (a/<! (:result alice))
+          (is (= (ok {:name "Alice"}) (alice-sees)))
+          (let [bob (send! ep)
+                bob-sees (seen-by ep)]
+            (is (nil? (bob-sees)) "Bob starts empty")
+            (is (= (ok {:name "Alice"}) (alice-sees) (slot ep)) "the slot still has Alice")
+            ((a/<! (:attempts bob)) (ok {:name "Bob"}))
+            (a/<! (:result bob))
+            (is (= (ok {:name "Bob"}) (bob-sees))))))
+      (testing "Bob's request fails: he sees the failure, not Alice"
+        (let [ep    (endpoint)
+              alice (send! ep)]
+          ((a/<! (:attempts alice)) (ok {:name "Alice"}))
+          (a/<! (:result alice))
+          (let [bob (send! ep)
+                bob-sees (seen-by ep)
+                failure {:success? false :error {:status 500 :response {:reason "boom"}}}]
+            ((a/<! (:attempts bob)) (failed 500))
+            (a/<! (:result bob))
+            (is (= failure (bob-sees)))
+            (is (= (assoc failure :data {:name "Alice"}) (slot ep)) "the slot keeps its last good :data")
+            (testing "and a second failure does not bring her back"
+              (let [again (send! ep)]
+                ((a/<! (:attempts again)) (failed 500))
+                (a/<! (:result again))
+                (is (= failure (bob-sees))))))))
+      (testing "the previous screen's failure is not shown either"
+        (let [ep (endpoint)
+              r1 (send! ep)]
+          ((a/<! (:attempts r1)) (failed 500))
+          (a/<! (:result r1))
+          (send! ep)
+          (is (nil? ((seen-by ep))))))
+      (testing "an answer equal to the one already there is still an answer"
+        (let [ep (endpoint)
+              r1 (send! ep)]
+          ((a/<! (:attempts r1)) (ok {:id 1}))
+          (a/<! (:result r1))
+          (let [r2 (send! ep)
+                sees (seen-by ep)]
+            (is (nil? (sees)))
+            ((a/<! (:attempts r2)) (ok {:id 1}))
+            (a/<! (:result r2))
+            (is (= (ok {:id 1}) (sees))))))
+      (done))))
+
+(deftest reader-follows-later-requests-test
+  (async done
+    (a/go
+      (testing "a Retry sent by a button reaches the screen that is already there"
+        (let [ep (endpoint)
+              r1 (send! ep)
+              sees (seen-by ep)]
+          ((a/<! (:attempts r1)) (failed 500))
+          (a/<! (:result r1))
+          (is (false? (:success? (sees))))
+          (let [retry (send! ep)]
+            (is (false? (:success? (sees))) "the failure stays until the retry answers")
+            ((a/<! (:attempts retry)) (ok {:id 1}))
+            (a/<! (:result retry))
+            (is (= (ok {:id 1}) (sees))))
+          (testing "and a refresh that fails keeps the data the screen had"
+            (let [refresh (send! ep)]
+              ((a/<! (:attempts refresh)) (failed 500))
+              (a/<! (:result refresh))
+              (is (= {:success? false :data {:id 1} :error {:status 500 :response {:reason "boom"}}}
+                     (sees)))))))
+      (testing "an answer to an earlier request, arriving late, is not shown"
+        (let [ep (endpoint)
+              a  (send! ep)
+              b  (send! ep)
+              b-sees (seen-by ep)]
+          ((a/<! (:attempts a)) (ok "A"))
+          (a/<! (:result a))
+          (is (nil? (b-sees)))
+          ((a/<! (:attempts b)) (ok "B"))
+          (a/<! (:result b))
+          (is (= (ok "B") (b-sees)))))
+      (done))))
+
 (deftest superseded-request-fails-late-test
   (async done
     (a/go

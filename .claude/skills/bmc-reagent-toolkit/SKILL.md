@@ -48,8 +48,9 @@ They do not depend on each other — add only what the task needs.
 > `:message-count` noted at open and compared later. A count noted from one stream and compared
 > with a later one now breaks, because each stream counts from 0. A loading check on the handle
 > itself, `(nil? @x)`, must become one on `(:data @x)`: the handle is never nil. And
-> `get-data-reaction` on an `:sse` endpoint is nil once every stream on it is closed. `router` and
-> `form` did not change.
+> `get-data-reaction` on an `:sse` endpoint is nil once every stream on it is closed. For a request,
+> what `execute` returns now starts nil too, never at an earlier answer: delete code that noted the
+> old value at mount to tell it from the new one. `router` and `form` did not change.
 
 ## bangmod.router
 
@@ -189,39 +190,44 @@ What `@x` holds:
 | received | `{:success? true :data <body>}` | `:connected? true`, `:data <latest frame>`, `:message-count n` |
 | failed | `:success? false`, `:error <cljs-ajax error map>`, last good `:data` kept | `:connected? false`, `:error "<message>"`, last `:data` kept |
 
-Check it in the order data, error, loading. Without the error branch a failed load says
-"Loading..." for ever:
+Check it in this order. Without the error branch a failed load says "Loading..." for ever:
 
 ```clojure
 (let [{:keys [data error connected?]} @live]        ; an :sse endpoint
   (cond
-    data  [:div (:name data) (when-not connected? [:span "reconnecting…"])]
-    error [:div "Could not load the account: " error]
-    :else [:div "Loading..."]))
+    (= "unauthorized" error) [:div "Your session has ended."]   ; before data: it will not reconnect
+    data                     [:div (:name data) (when-not connected? [:span "reconnecting…"])]
+    error                    [:div "Could not load the account: " error]
+    :else                    [:div "Loading..."]))
 ```
 
-A stream reconnects by itself, except after `:error "unauthorized"`. A request is not sent again,
-and its `:error` is a map: show `(get-in error [:response :message])`, with a fallback text.
+A stream reconnects by itself, except after `:error "unauthorized"`, which keeps the last `:data`. A
+request is not sent again: a Retry button `execute`s the endpoint once more, and `@x` follows. A
+request's `:error` is a map: show `(get-in error [:response :message])`, with a fallback text.
 
 **Different ids, different users:**
 
 - **A component for one id gets a `:key`**: `^{:key id} [project-live id]`, with
   `(http-api/execute :project :changes {:path-params {:id id}})` in its `with-let`. A new id is a
   new mount, so a new stream. Key by user id if the component stays mounted across a login.
-- **A stream's state is its own.** It starts empty and only its own frames reach it, so two ids on
-  one endpoint never mix (0.9.0).
-- **A request endpoint has one *slot*, shared by every call to it, and a `:key` does not change
-  that.** "Latest request wins" (0.7.0): an earlier request answering late never replaces a later
-  one's answer. But the slot keeps the old answer, or the old `:error`, while a new request is in
-  flight, so `execute` for id 2 shows id 1 until id 2 answers. Where one `:get` serves several ids
-  or users, use an `:sse` endpoint, or render only
-  `(when (= (str id) (str (:id (:data @x)))) ...)` (a route's id is a string).
+- **Both start empty (0.9.0).** `@x` never shows what the endpoint held before this `execute`: not
+  another id's data, not the previous user's, also when this request fails.
+- **A stream's state is its own.** Only its own frames reach it, so two ids on one endpoint never
+  mix.
+- **A request's `@x` also follows later requests to the endpoint,** sent from anywhere with any
+  opts; the latest one wins (0.7.0). Retry, refresh and a search box that `execute`s each new query
+  rely on it. So one `:get` cannot show two ids side by side: use an `:sse` endpoint there.
 
 **Who owns a stream:** a component, also for one that lasts as long as the login: `execute` it in
 the signed-in shell, keyed by user id. Other components get the value as an argument. Where that
-is impractical they read the endpoint's slot, `@(http-api/get-data-reaction :account :changes)`,
+is impractical they read the endpoint's *slot*, `@(http-api/get-data-reaction :account :changes)`,
 which shows the newest stream still open and is nil when none is. Opening a second stream on the
 endpoint blanks it until that one's first frame, so keep one, in a component that stays mounted.
+(A request endpoint's slot holds the last answer whoever asked for it, the previous user's included.)
+
+**Suspense:** a stream opens during the first render and closes on unmount, so a render that React
+throws away before mounting leaves it open. Give a part that can suspend a `Suspense` boundary of
+its own, inside the component that opens the stream, never around both.
 
 ### One result as a value: `raw-execute`
 
@@ -305,8 +311,8 @@ last `:data`.
 
 - `raw-execute` on an `:sse` endpoint throws — a stream has no single result — as does
   `subscribe` on a non-`:sse` one. `execute` accepts both (0.3.0+).
-- Two concurrent requests to one endpoint with different params cannot both be read off its slot;
-  read each off its own `raw-execute` channel.
+- Two concurrent requests to one endpoint with different params cannot both be rendered, from `@x`
+  or from the slot; read each off its own `raw-execute` channel.
 - The registries — forms, api-specs, route tables — are `defonce`, so they survive a
   shadow-cljs hot reload (0.2.0+). Re-evaluating a `defapi` overwrites the endpoints it names,
   but one you deleted stays until a full reload. Re-running `register-routes` with a keyword

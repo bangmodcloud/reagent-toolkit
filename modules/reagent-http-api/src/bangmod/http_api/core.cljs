@@ -43,7 +43,8 @@
    Request endpoint: the slot holds the answer to the latest request sent to this endpoint
    (by `execute` or `raw-execute`, from anywhere). An answer to an earlier request never
    replaces it, whether it arrives before or after the latest one's; while the latest
-   request is in flight the slot keeps its previous value.
+   request is in flight the slot keeps its previous value, even one fetched for another id
+   or user. What `execute` returns does not have that leftover.
 
    `:sse` endpoint: the slot shows the newest stream still open on it, and is nil when none
    is. Opening a second stream on the endpoint replaces what the slot shows, so with several
@@ -92,22 +93,21 @@
    (internal/execute api-name endpoint-name opts)))
 
 (defn execute
-  "Fire an endpoint and return something to deref for its latest value — `raw-execute` plus
-   `get-data-reaction` in one step for a request, `subscribe` for an `:sse` endpoint. Either
-   way `(:data @x)` is the latest body/frame, for the common case of a component that
-   loads on mount and renders whatever the endpoint currently holds:
+  "Fire an endpoint and return something to deref for its latest value. `(:data @x)` is the
+   latest body, or the latest frame of an `:sse` endpoint, for the common case of a component
+   that loads on mount and renders what comes back:
 
      (defn my-info []
        (r/with-let [info (http-api/execute :api :myinfo)]   ; fires once, here
          [:div (:name (:data @info))]
          (finally (http-api/unsubscribe! info))))           ; no-op unless :sse
 
-   Request endpoint: returns the endpoint's reaction over its shared slot — nil until the
-   endpoint's first response ever, then {:success? true :data <body>}, and after a failure
-   the same map with :success? false and :error <cljs-ajax error map> merged in (the last
-   good :data survives). The slot holds the answer to the latest request sent to this endpoint — this call's, until
-   another call against the same endpoint is sent. An answer to an earlier request never
-   replaces it, whichever order the answers arrive in. `opts` as for `raw-execute`.
+   Request endpoint: returns a reaction that is nil until this request has answered, then
+   {:success? true :data <body>}, or {:success? false :error <cljs-ajax error map>}. It never
+   shows what the endpoint answered before this call. It does follow later requests to the
+   endpoint, sent from anywhere with any `opts`: so a Retry button just `execute`s again, and
+   a failed refresh keeps the last good :data next to its :error. The latest request wins,
+   whichever order the answers arrive in. `opts` as for `raw-execute`.
 
    `:sse` endpoint: opens the stream and returns the subscription handle, which derefs to
    {:sse? true :connected? bool :data <latest frame> :message-count n :error msg-or-nil}
@@ -124,7 +124,7 @@
    (if (= :sse (get-in @internal/api-specs [api-name endpoint-name :method]))
      (internal/subscribe api-name endpoint-name opts)
      (do (raw-execute api-name endpoint-name opts)
-         (get-data-reaction api-name endpoint-name)))))
+         (internal/answer-reaction api-name endpoint-name)))))
 
 (defn subscribe
   "Open a live subscription to an endpoint declared `:method :sse`. Returns a handle for

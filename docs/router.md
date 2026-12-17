@@ -135,6 +135,10 @@ names and values. A trailing `{:query m}` adds a query string.
 (router/url-for :project :id 42 {:query {:tab "logs"}})    ;; => "/projects/42?tab=logs"
 ```
 
+A missing path parameter throws. An unknown handler returns `""`, so a misspelled
+name produces a link that goes nowhere. [Test the links](#test-a-route-table) your app
+depends on.
+
 Prefer an anchor with `:href` for a link people can copy or open in a new tab.
 For a redirect after an action, call `navigate!` from an event handler or a
 lifecycle callback. Navigating during render can unmount the page mid-render.
@@ -168,6 +172,8 @@ Pushy also leaves external links, modified clicks, non-left clicks and links wit
 `router/match-path` uses the same matching logic as navigation. It reads registered
 tables without changing the URL or route state. You can run it in a Node test
 build that can load Reagent. Only `start!` and `navigate!` need a browser.
+If your pages require `reagent-http-api`, run `npm install --save-dev xmlhttprequest` so
+that they load under Node.
 
 The registry persists for the life of the process and has no public reset.
 This example assumes an isolated test run. In a shared suite, use a unique

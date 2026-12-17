@@ -1,285 +1,224 @@
 # reagent-router
 
-`io.github.bangmodcloud/reagent-router` — namespace `bangmod.router.*`
+Map URLs to Reagent pages, generate links from route names and let the browser's
+Back and Forward buttons work. [bidi](https://github.com/juxt/bidi) matches paths.
+[pushy](https://github.com/kibu-oss/pushy) handles browser history.
 
-Turns the browser URL into "which component is on screen". You write route tables that map
-URL patterns to components, each feature registers its own, and one panel component renders
-whatever the current URL matches. Under the hood: [bidi](https://github.com/juxt/bidi) does
-the matching, [pushy](https://github.com/kibu-oss/pushy) drives HTML5 history.
-
-## Install
-
-See the [root README](../README.md#installation) for `deps.edn` / git-dependency snippets.
+[Install `io.github.bangmodcloud/reagent-router`](../README.md#installation) ·
+[Route tables](#route-tables) · [Navigation](#navigating) ·
+[Testing](#test-a-route-table) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
-Three parts: a route table, the panel that renders the match, and `start!`.
+This app has a home page and a project page. Put `<div id="app"></div>` in your
+HTML and call `example.routes/init!` once when the element exists. The example
+uses Reagent's `reagent.dom.client` with React 18 or 19.
 
 ```clojure
-(ns myapp.core
-  (:require [reagent.dom :as rdom]
-            [bangmod.router.core :as router]
-            [bangmod.router.views :as router-views]))
+(ns example.routes
+  (:require [bangmod.router.core :as router]
+            [bangmod.router.views :as views]
+            [reagent.dom.client :as dom]))
 
-;; 1. Components, and a table mapping URL patterns to them.
-(defn home-page []    [:div "Home"])
-(defn about-page []   [:div "About"])
-(defn not-found []    [:div "Nothing here."])
+(defn home []
+  [:h1 "Home"])
+
+(defn project []
+  (let [{:keys [id]} @router/atom-params
+        {:keys [tab]} @router/atom-query-params]
+    [:main
+     [:h1 "Project " id]
+     [:p "Tab: " (or tab "overview")]]))
+
+(defn not-found []
+  [:h1 "Page not found"])
 
 (def routes
-  ["" {"/"      [:home  home-page]
-       "/about" [:about about-page]}])
+  ["" {"/"                [:home home]
+       ["/projects/" :id] [:project project]}])
 
-;; 2. The panel: renders whichever component the current URL matches.
-(defn root []
+(defn app []
   [:div
    [:nav
     [:a {:href (router/url-for :home)} "Home"] " "
-    [:a {:href (router/url-for :about)} "About"]]
-   [router-views/matched-route-panel]])
+    [:a {:href (router/url-for :project :id 42 {:query {:tab "logs"}})}
+     "Project logs"]]
+   [views/matched-route-panel]])
 
-;; 3. Register, start, render — in that order.
-(defn init []
+(defn init! []
   (router/register-routes routes)
   (router/start! {:default-component not-found})
-  (rdom/render [root] (.getElementById js/document "app")))
+  (dom/render (dom/create-root (.getElementById js/document "app")) [app]))
 ```
 
-Clicking a link swaps the panel's content without a page load — pushy intercepts clicks on
-same-origin `<a href>`s and pushes history instead. A URL nothing matches renders
-`:default-component`.
+Open `/`, click **Project logs**, then press Back. The URL should change to
+`/projects/42?tab=logs` and back to `/`. The navigation stays mounted while
+`matched-route-panel` renders the matching page with **no arguments**.
 
-`register-routes` can be called as many times as you like, so you don't have to keep one
-big table: split the routes by feature or module and let each one register its own — see
-[One table per feature](#one-table-per-feature).
+Register all route tables before calling `start!`. It matches the current URL,
+installs the fallback and starts listening for changes. Mount the panel after
+that. A table added later takes effect on the next navigation.
 
 ## Route tables
 
-A route table is a bidi table with one change: **a leaf is `[handler-keyword component]`**,
-not bidi's bare keyword. The keyword is the route's name everywhere else — `url-for`,
-`navigate!`, `atom-matched-route` — and the component is what the panel renders.
+A table is a `[pattern matched]` pair. Read it from the outer prefix toward
+the page. The `matched` half can be any of the following.
 
-```clojure
-["" {"/"                 [:home            home-page]
-     ["/projects/" :id]  [:project-detail  project-page]    ; path parameter
-     "/settings"         {"/profile"  [:settings-profile  profile-page]
-                          "/billing"  [:settings-billing  billing-page]}}]
-```
-
-Reading it:
-
-- The outer `["" {...}]` is `[prefix table]`. The prefix is prepended to every pattern
-  inside; `""` means none. A feature can use it to namespace itself: `["/admin" {...}]`.
-- A **map** table is `pattern -> leaf-or-subtable`. A subtable nests: `"/settings"` +
-  `"/profile"` matches `/settings/profile`.
-- A **path parameter** is a pattern vector: `["/projects/" :id]` matches `/projects/42`
-  with `{:id "42"}` in the params. Parameters are always strings.
-- A **vector of pairs** works where a map does — `["" [["/" [:home home-page]]
-  ["/about" [:about about-page]]]]` — and preserves order, which matters when two patterns
-  could both match: bidi takes the first.
-
-A table that doesn't fit this grammar — a leaf without a component, a route that isn't a
-`[pattern matched]` pair — throws at `register-routes` time with the offending form in the
-message, rather than compiling into something that quietly matches nothing.
-
-## One table per feature
-
-`register-routes` can be called any number of times; each call adds a table to the set the
-router matches against. The pattern this is built for is each feature owning its routes and
-registering them in its own `init`:
-
-```clojure
-(ns myapp.feature.projects.core
-  (:require [bangmod.router.core :as router]
-            [myapp.feature.projects.view :as view]))
-
-(defn init []
-  (router/register-routes
-    ["/projects" {""          [:projects       view/list-page]
-                  ["/" :id]   [:project-detail view/detail-page]}]))
-```
-
-```clojure
-(ns myapp.core
-  (:require [bangmod.router.core :as router]
-            [myapp.feature.projects.core :as projects]
-            [myapp.feature.account.core :as account]
-            [myapp.feature.not-found.view :as not-found]))
-
-(defn init []
-  (projects/init)
-  (account/init)
-  (router/start! {:default-component not-found/page}))   ; last, once
-```
-
-Adding a feature is one `init` call here; nothing else needs to know its URLs. The one rule
-is order: **every `register-routes` before `start!`**. Tables registered after `start!` are
-matched from the next navigation on, not for the URL already on screen.
-
-## Reading the current route
-
-Three reagent reactions in `bangmod.router.core`, for use in any render fn:
-
-| Reaction | Value |
+| Shape | Meaning |
 | --- | --- |
-| `@router/atom-matched-route` | the handler keyword of the current route, or `:default` when nothing matched |
-| `@router/atom-params` | path parameters, e.g. `{:id "42"}`; `{}` when the route has none |
-| `@router/atom-query-params` | query string as a map, e.g. `{:tab "logs"}` — keys keywordized, values strings |
+| `[:project project]` | A leaf pairs a handler keyword with the component to render. |
+| `{"/profile" [:profile profile]}` | A map adds a path segment and can contain more tables. |
+| `[["/new" [:new new-page]] [["/" :id] [:detail detail]]]` | A vector of pairs tries patterns in order. Put specific paths first. |
+
+A bare handler keyword, a leaf missing its component or a malformed pair throws
+during registration. Use a vector of pairs whenever order matters. For example,
+this alternative to the quick-start project route reserves `/projects/new` so
+that `"new"` won't be treated as a project ID.
 
 ```clojure
-(ns myapp.feature.projects.view
-  (:require [bangmod.router.core :as router]))
+(defn new-project [] [:h1 "New project"])
 
-(defn detail-page []
-  (let [{:keys [id]}  @router/atom-params          ; "/projects/42"       -> "42"
-        {:keys [tab]} @router/atom-query-params]   ; "?tab=logs"          -> "logs"
-    [:div
-     [:h2 "Project " id]
-     [:p "Tab: " (or tab "overview")]]))
+(def project-routes
+  ["/projects" [["/new" [:project-new new-project]]
+                [["/" :id] [:project project]]]])
 ```
 
-They are reactions, so a component that derefs one re-renders when the URL changes. A page
-component reads its own params this way rather than receiving them as arguments — the panel
-renders every routed component with no arguments.
+### One table per feature
 
-After `start!` the same state also lives in re-frame's app-db, under
-`[:_router :matched-route]` (the full match: `:handler`, `:route-params`, `:query-params`)
-and `[:_router :app-routes]` (the compiled tables), for subscriptions and event handlers
-that want it.
+Each feature can expose a table or call `router/register-routes` in its own
+initializer. For example, replace the single registration in `init!` with
+these two calls, keeping `start!` and the render call at the end.
+
+```clojure
+(router/register-routes ["" {"/" [:home home]}])
+(router/register-routes project-routes)
+```
+
+Across tables, the **first registered table that matches** wins. Use distinct
+handler names across features, such as `:billing/detail` and `:projects/detail`.
+The router detects repeated names, but two different names can claim the same URL.
+
+### Reading the current route
+
+Deref the reactions from `bangmod.router.core` inside a view. Reagent will update
+it when the values change, including when navigation reuses the same component.
+
+| Reaction | At `/projects/42?tab=logs` | When absent |
+| --- | --- | --- |
+| `@router/atom-matched-route` | `:project` | `:default` for an unmatched URL after startup |
+| `@router/atom-params` | `{:id "42"}` | `{}` |
+| `@router/atom-query-params` | `{:tab "logs"}` | `{}` |
+
+A plain `:id` captures a string. A typed bidi pattern such as
+`["/orders/" [long :id]]` captures `42` as a number in `/orders/42` and rejects
+`/orders/abc`. Query keys become keywords and query values remain strings.
+
+A page that opens an [HTTP request or stream](http-api.md#switch-projects-or-users)
+in `r/with-let` needs a fresh mount when its ID changes. Read the ID in the page
+and key the child that owns the request, for example `^{:key id} [project-live id]`.
+
+### Read the route from re-frame
+
+`start!` also mirrors state into app-db. Use `[:_router :app-routes]` for the
+compiled tables and `[:_router :matched-route]` for the current match. Later
+updates arrive through re-frame events. The stored match can omit `:route-params`
+and has no `:handler` for an unmatched path. It still carries `:query-params`.
 
 ## Navigating
 
-```clojure
-(router/url-for :project-detail :id 42)                       ; => "/projects/42"
-(router/url-for :project-detail :id 42 {:query {:tab "logs"}}) ; => "/projects/42?tab=logs"
-
-(router/navigate! :home)                    ; by name
-(router/navigate! (router/url-for :project-detail :id 42))
-(router/navigate! "/settings/profile")      ; or any path string
-```
-
-`url-for` takes the route's keyword and its path parameters as keyword arguments; a
-trailing map with `:query` becomes the query string. It is the right thing to put in an
-`:href` — links stay real links (open-in-new-tab, copy-address work) and pushy still
-routes a plain click in place.
-
-`navigate!` pushes the URL onto history and re-matches, as if the user had followed a link.
-Call it from an event handler or a lifecycle callback, **never from a render fn**:
-changing the matched route mid-render can unmount the very component that is rendering.
-The typical case is a redirect once some state arrives:
+Use `url-for` to build a path from a registered handler and pairs of path parameter
+names and values. A trailing `{:query m}` adds a query string.
 
 ```clojure
-(defn login-page []
-  (let [user (rf/subscribe [:auth/user])]
-    (r/create-class
-     {:component-did-update (fn [_] (when @user (router/navigate! :home)))
-      :reagent-render       (fn [] [login-form])})))
+(router/url-for :home)                                     ;; => "/"
+(router/url-for :project :id 42)                           ;; => "/projects/42"
+(router/url-for :project :id 42 {:query {:tab "logs"}})    ;; => "/projects/42?tab=logs"
 ```
 
-## Matching a path: `match-path`
-
-`match-path` asks the registered tables which route a path opens, without navigating. It is
-the match navigation makes, so it answers exactly what the browser would show. It is meant
-for testing a route table ("this URL opens that screen, with these params"):
+Prefer an anchor with `:href` for a link people can copy or open in a new tab.
+For a redirect after an action, call `navigate!` from an event handler or a
+lifecycle callback. Navigating during render can unmount the page mid-render.
 
 ```clojure
-(router/register-routes
-  ["/projects" {""                  [:projects       view/list-page]
-                ["/" :id "/cycles"] [:project-cycles view/cycles-page]}])
-
-(router/match-path "/projects/pr-1/cycles?tab=open")
-;; => {:handler :project-cycles :route-params {:id "pr-1"} :query-params {:tab "open"}}
-
-(router/match-path "/projects")
-;; => {:handler :projects :route-params {} :query-params {}}
-
-(router/match-path "/nowhere")
-;; => nil
+(defn project-actions [id]
+  [:div
+   [:button {:type "button" :on-click #(router/navigate! :home)} "Home"]
+   [:button {:type "button"
+             :on-click #(router/navigate! (router/url-for :project :id id))}
+    "Open project"]])
 ```
 
-The result always has exactly these three keys: `:route-params` and `:query-params` are `{}`
-when there are none, and both hold strings. A path no table matches returns `nil`, not a map
-with a nil `:handler`. When two tables match the same path, the first registered wins, as
-it does on screen.
+`navigate!` takes one argument, either a keyword for a route without parameters
+or a path string. It pushes the URL onto browser history.
 
-`register-routes` is the only setup it needs. It needs no `start!`, no `js/window`, and
-changes no state, so it runs under shadow-cljs `:node-test`.
+### Let the browser handle a link
 
-## Unmatched URLs and the default component
-
-`start!`'s `:default-component` renders whenever the URL matches no table — a 404 page,
-typically. It is also what a route with a typo'd or missing component falls back to (see
-the next section), so keep it recognisable. Without one, the panel renders
-`"No component found for this route."`.
-
-## Auditing the tables: `registration-report`
-
-Two mistakes produce no error at runtime: a route whose component never got registered
-(the URL renders the default component, silently), and a component registered under a
-keyword no table produces (dead code). Both are visible in the compiled tables, so check
-them in dev after every feature has initialized:
+Pushy handles ordinary same-origin clicks even when no route matches. For a file
+or page served outside the app, opt out explicitly.
 
 ```clojure
-(router/registration-report)
-;; => {:routed               [:home :project-detail :settings-profile]
-;;     :registered           [:home :project-detail :settings-profile :old-dashboard]
-;;     :duplicates           []
-;;     :orphan-routes        []
-;;     :orphan-registrations [:old-dashboard]}
+[:a {:href "/reports/latest.csv" :data-pushy-ignore "true"} "Download CSV"]
 ```
 
-| Key | Meaning |
+Pushy also leaves external links, modified clicks, non-left clicks and links with
+`target="_blank"` or `target="_self"` to the browser.
+
+## Test a route table
+
+`router/match-path` uses the same matching logic as navigation. It reads registered
+tables without changing the URL or route state. You can run it in a Node test
+build that can load Reagent. Only `start!` and `navigate!` need a browser.
+
+The registry persists for the life of the process and has no public reset.
+This example assumes an isolated test run. In a shared suite, use a unique
+prefix and handler names or test the app's already registered tables.
+
+```clojure
+(ns example.routes-test
+  (:require [bangmod.router.core :as router]
+            [cljs.test :refer [deftest is]]))
+
+(defn page [] [:div])
+
+(defonce registered
+  (router/register-routes
+    ["/projects" {""                  [:projects page]
+                  ["/" :id "/cycles"] [:project-cycles page]}]))
+
+(deftest project-links
+  (is (= {:handler :project-cycles
+          :route-params {:id "pr-1"}
+          :query-params {:tab "open"}}
+         (router/match-path "/projects/pr-1/cycles?tab=open")))
+  (is (= {:handler :projects :route-params {} :query-params {}}
+         (router/match-path "/projects")))
+  (is (nil? (router/match-path "/nowhere"))))
+```
+
+A successful match always has exactly those three keys. An unmatched path returns
+`nil`, even if it has a query string. The default component only affects rendering.
+
+## Troubleshooting
+
+| Symptom | What to check |
 | --- | --- |
-| `:routed` | handler keywords some table can match |
-| `:registered` | handler keywords that have a component |
-| `:duplicates` | keywords registered twice — the later component silently replaces the earlier |
-| `:orphan-routes` | routable, but no component: renders the default component |
-| `:orphan-registrations` | a component no route reaches |
+| A deep link works on click but fails on reload | Configure the server to serve the app HTML for client-side routes. The router only runs once that page loads. |
+| The panel shows the wrong page | Try `match-path` on the URL. Check table registration order and overlapping patterns. |
+| A route name is duplicated | In development (`goog.DEBUG`), registration throws. In production the router logs an error and the later component replaces the earlier one. Use a full page reload after editing registrations during hot reload. |
+| The fallback appears | Check the path, parameter constraints and registration order. Without `:default-component`, the panel displays “No component found for this route.” |
 
-A duplicate is also caught at registration time: in a dev build (`goog.DEBUG`) the second
-`register-routes` for the same keyword throws; in production it logs to the console and the
-later component wins, because a white screen is worse than a shadowed route.
+### Audit registrations
 
-## API reference
+Run `(router/registration-report)` after initializing features. The report compares
+handler names in compiled tables with component registrations.
 
-`bangmod.router.core`:
-
-| | |
+| Key | What it lists |
 | --- | --- |
-| `(register-routes table)` | Adds one route table. Call per feature, before `start!`. Throws on a malformed table. |
-| `(start! {:default-component c})` | Once, after every `register-routes`: installs the fallback, mirrors route state into re-frame, starts listening to history and matches the current URL. |
-| `(url-for kw & path-params {:query {...}}?)` | The path for a route: `(url-for :project-detail :id 42)`. Optional trailing `{:query m}` appends a query string. |
-| `(match-path path)` | The route the registered tables give `path` (query string allowed): `{:handler kw :route-params {kw str} :query-params {kw str}}`, or `nil` when nothing matches. No browser or `start!` needed; changes no state. See [above](#matching-a-path-match-path). |
-| `(navigate! kw-or-path)` | Push the URL for a route keyword, or a literal path, and re-match. Not from a render fn. |
-| `atom-matched-route` | Reaction: current handler keyword, `:default` when unmatched. |
-| `atom-params` | Reaction: path parameters map. |
-| `atom-query-params` | Reaction: query parameters map. |
-| `(registration-report)` | Dev audit of the compiled tables — see above. |
+| `:routed` | Distinct handlers in the tables. |
+| `:registered` | Handler registrations in order, including repeats. |
+| `:duplicates` | Names registered more than once. |
+| `:orphan-routes` | Handlers without a registration. The panel falls back to the default component. |
+| `:orphan-registrations` | Registrations missing from the compiled tables. |
 
-`bangmod.router.views`:
-
-| | |
-| --- | --- |
-| `[matched-route-panel]` | Renders the component for the current route, with no arguments. Put it once in the root component, mounted after `start!`. |
-
-## Gotchas
-
-- **`start!` after every `register-routes`, once.** A table registered afterwards is only
-  consulted on the next navigation.
-- **Mount `matched-route-panel` after `start!`.** Before it, no route is matched and no
-  default is installed, so the panel has nothing to render.
-- **Never `navigate!` from a render fn** — lifecycle callbacks and event handlers only.
-- **Same URL in two features is first-registered-wins, silently.** Registration only
-  detects a repeated handler *keyword*, not a repeated *pattern*.
-- **An orphan route renders the default component**, not an error. `registration-report`
-  is the only thing that will tell you.
-- **Every same-origin link is intercepted.** pushy takes over clicks on `<a href>`s that
-  point at this origin, matched or not; an unmatched one renders the default component
-  rather than loading the page. Left to the browser: other origins, `target="_blank"` /
-  `"_self"`, modifier- or non-left-clicks, and anything with `data-pushy-ignore`.
-- **`start!` and `navigate!` need a browser; matching does not.** pushy's history is built
-  only when `js/window` exists, so `bangmod.router.core` loads in a node test build that
-  can load reagent, and `register-routes` + `match-path` work there. Test a route table
-  through `match-path`, not through `bangmod.router.internal`. The pure halves,
-  `bangmod.router.table` (compiling) and `bangmod.router.match` (matching), need neither
-  reagent nor pushy.
+The report checks names. Use `match-path` tests to catch overlapping URLs and render
+tests to verify that each registered component works.

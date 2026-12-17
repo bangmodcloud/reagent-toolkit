@@ -1,383 +1,316 @@
 # reagent-form
 
-`io.github.bangmodcloud/reagent-form` — namespace `bangmod.form.*`
+Use `reagent-form` to connect Reagent inputs to form state, show validation errors
+and track a submission while it waits for a server. Each field returns a map you can
+put directly on an input.
 
-Form state, validation and submission handling for Reagent. `register-field` hands back a
-ready-to-spread props map for an `[:input ...]` (value, change/blur/focus handlers, id, type
-— no event wiring of your own); `create-form-submission` gates submission on every field
-validating first and gives your code one `dispatch` to report how it went.
-
-## Why reagent-form?
-
-Two reasons, and they're the whole pitch.
-
-**A field is one expression.** No action types, no per-field event handlers, no schema DSL,
-nothing to register anywhere else. `register-field` returns the complete controlled-input
-wiring — value, `on-change`, `on-blur`, `on-focus`, id, type — as a props map you spread
-straight onto the input, and `create-form-submission` is the entire submission pipeline
-(validate everything → collect values → run your body → track submitting/error state):
-
-```clojure
-[:input (api/register-field login-form :email {:type "email" :validators [required]})]
-```
-
-That line is a working, validated, controlled field. The [quick start](#quick-start) below
-is a complete login form and fits on one screen.
-
-**Big forms don't re-render on every keystroke.** Field state lives in one atom, but no
-component ever watches that atom directly — `register-field` sets up a
-[reagent reaction](https://github.com/reagent-project/reagent/blob/master/doc/ManagingState.md)
-*per field* (one for the display value, one for the display error), and a reaction only
-notifies its watchers when its own output actually changes. So a keystroke in `:email`
-recomputes cheap lookups for the other fields' reactions, but their outputs are unchanged —
-only components that read `:email` re-render. The cost of a keystroke scales with the
-components showing *that field*, not with the size of the form.
-
-Nested forms push this further: `FieldArray` and `FieldGroup` register their aggregate value
-on the parent **as a reaction, once** — typing inside a row of a 50-row array never writes
-to the parent form's state at all. The parent only reads through that reaction when
-something asks for the values (submit, `get-form-values`); until then the edit stays local
-to the row's own sub-form. Validation churn is invisible too: error reactions emit `nil`
-until a field has been touched, so re-validating untouched fields changes nothing the render
-layer can see.
-
-The one honest caveat: the granularity is your component boundaries. A single component that
-renders fifty `register-field` calls still re-renders as one unit when any of them changes —
-split big forms into per-section components (`FieldGroup`/`FieldArray` push you that way
-anyway) and only the edited section re-renders.
-
-## Install
-
-See the [root README](../README.md#installation) for `deps.edn` / git-dependency snippets.
+[Install `io.github.bangmodcloud/reagent-form`](../README.md#installation) ·
+[Submit to a server](#send-the-form-to-a-server) · [Nested fields](#group-related-fields) ·
+[API reference](#api-reference)
 
 ## Quick start
 
-A sign-up form: three validated fields, a cross-field check, and a request whose failure
-message becomes the form's error.
+This sign-up form requires an email and two matching passwords. It takes a
+`create-account!` function so you can try the validation before connecting a server.
 
 ```clojure
-(ns myapp.feature.signup.view
-  (:require [bangmod.form.core :as form]
-            [bangmod.form.api :as api]
-            [bangmod.http-api.core :as http-api]
-            [clojure.core.async :as a]
-            [clojure.string :as str]))
+(ns example.signup
+  (:require [bangmod.form.api :as fields]
+            [bangmod.form.core :as form]
+            [clojure.string :as str]
+            [reagent.core :as r]))
 
 (defn required [value]
-  (when (str/blank? (str value))
-    "This field is required."))
+  (when (str/blank? value) "This field is required."))
 
-(defn ch->promise
-  "A core.async channel's first value, as a promise."
-  [ch]
-  (js/Promise. (fn [resolve _] (a/take! ch resolve))))
+(defn input [f field label type]
+  [:div
+   [:label label
+    [:input (fields/register-field f field {:type type :validators [required]})]]
+   (when-let [error (fields/get-field-display-error f field)]
+     [:p {:role "alert"} error])])
 
-(defn signup-form-card []
-  (let [signup-form (form/create-form :signup)
-        on-submit
-        (form/create-form-submission signup-form [_ {:keys [email password confirm-password]} dispatch]
-          (if (not= password confirm-password)
-            (dispatch "Passwords don't match.")
-            (dispatch (-> (ch->promise (http-api/raw-execute :auth :signup
-                                                             {:params {:email email :password password}}))
-                          (.then (fn [{:keys [success? data]}]
-                                   (when-not success?
-                                     (or (get-in data [:response :message]) "Sign-up failed."))))))))]
-    (fn []
-      [:form {:on-submit on-submit}
-       [:div.form-group
-        [:label {:for "email"} "Email"]
-        [:input.input (api/register-field signup-form :email {:id "email" :type "email"
-                                                               :validators [required]})]
-        (when-let [err (api/get-field-display-error signup-form :email)] [:p.error-text err])]
-
-       [:div.form-group
-        [:label {:for "password"} "Password"]
-        [:input.input (api/register-field signup-form :password {:id "password" :type "password"
-                                                                  :validators [required]})]
-        (when-let [err (api/get-field-display-error signup-form :password)] [:p.error-text err])]
-
-       [:div.form-group
-        [:label {:for "confirm-password"} "Confirm password"]
-        [:input.input (api/register-field signup-form :confirm-password {:id "confirm-password" :type "password"
-                                                                          :validators [required]})]
-        (when-let [err (api/get-field-display-error signup-form :confirm-password)] [:p.error-text err])]
-
-       (when-let [err (api/get-form-display-error signup-form)] [:p.error-text err])
-
-       [:button.btn.btn-primary {:type "submit" :disabled (api/get-is-submitting signup-form)}
-        (if (api/get-is-submitting signup-form) "Creating account..." "Sign up")]])))
+(defn signup [create-account!]
+  (r/with-let [f (form/create-form :signup)]
+    (let [submit (form/create-form-submission f [_ {:keys [email password confirm]} dispatch]
+                   (if (= password confirm)
+                     (dispatch (create-account! {:email email :password password}))
+                     (dispatch "The passwords don't match.")))
+          busy? (fields/get-is-submitting f)]
+      [:form {:on-submit submit}
+       [input f :email "Email" "email"]
+       [input f :password "Password" "password"]
+       [input f :confirm "Repeat password" "password"]
+       (when-let [error (fields/get-form-display-error f)]
+         [:p {:role "alert"} error])
+       [:button {:type "submit" :disabled busy?}
+        (if busy? "Creating account…" "Sign up")]])))
 ```
 
-`(form/create-form :signup)` registers the form under `:signup` globally (`form/get-form
-:signup` retrieves it elsewhere), which is why it only needs calling once, outside render.
-`create-form-submission` builds the `:on-submit` handler once, next to it. Everything else
-is a function in `bangmod.form.api` that takes the form as its first argument.
+Render `[signup (fn [_] "This email is already in use.")]` in a view. Try submitting
+empty fields, then different passwords, then matching ones with a valid email. Only
+the last attempt calls the function and shows the simulated server error. Return
+`nil` to simulate success.
 
-## Custom controls (non-native `:on-change`)
+`r/with-let` keeps the same form across renders. `form/create-form` also registers
+it globally. `(form/get-form :signup)` retrieves it and throws if the ID is unknown.
+Reusing an ID replaces the registry entry. Components holding the old form still
+use it, so choose distinct IDs for forms you need to look up separately.
 
-The generated `:on-change` reads `(.. event -target -value)` — right for a plain `<input>`,
-not for a control that hands `:on-change` the value itself. Override it, and pass the
-control whatever extra props it wants through `register-field` (unknown keys flow through).
-With [react-datepicker](https://github.com/Hacker0x01/react-datepicker), which gives
-`onChange` a `js/Date` and reads the current value from `selected`:
+## Work with fields
+
+`fields/register-field` takes the form, a field name and a configuration map. Pass
+`{}` for the defaults. The generated handlers do three things.
+
+| Event | What happens |
+| --- | --- |
+| Focus | Touch the field and validate it. Errors can now appear. |
+| Change | Read `event.target.value`, store it, mark the field touched and validate it. |
+| Blur | Validate the stored value again. |
+
+Each validator takes the raw value and returns `nil` for a valid value or an error
+string. The first non-`nil` result wins. Use `nil` for success even if a predicate
+would normally return `false`.
+
+| Configuration | Effect |
+| --- | --- |
+| `:validators` | Functions to run in order. Defaults to `[]`. |
+| `:default-value` | Fallback for a field without a stored or initial value. |
+| `:id`, `:type` | Default to the field name and `"text"` respectively. |
+| `:on-change`, `:on-focus`, `:on-blur` | Replace the corresponding handler. |
+| `:value` | A truthy value overrides the returned prop without writing to the form. |
+| Other props | Passed through, including `:class`, `:placeholder` and accessibility attributes. |
+
+### Displayed values and submitted values
+
+An input can already show an initial value while the form still has no stored
+value for that field. You can see the difference in a REPL with the aliases above.
 
 ```clojure
-(:require ["react-datepicker" :default DatePicker])
+(def profile (form/create-form :profile {:initial-values {:city "Bangkok"}}))
+(fields/register-field profile :city {:default-value "Chiang Mai"})
 
-[:> DatePicker (api/register-field form :submit-date
-                 {:date-format "dd/MM/yyyy"
-                  :selected    (api/get-field-display-value form :submit-date)
-                  :on-change   #(api/change-field-value form :submit-date %)})]
+(fields/get-field-display-value profile :city)  ;; => "Bangkok"
+(fields/get-form-values profile)                ;; => {:city nil}
+(fields/touch profile :city)
+(fields/get-form-values profile)                ;; => {:city "Bangkok"}
 ```
 
-The form holds a `js/Date` (so an initial value for the field is a `js/Date` too — format
-it in the submission body). `:on-blur`/`:on-focus`/`:id` reach the picker as they would an
-`<input>`; the `:value` it also receives is that same `js/Date`, which react-datepicker
-ignores (it only honours a string `value`).
+On the first touch, the form stores the first truthy value among the current value,
+the initial value and the field default. Submission touches every registered field,
+so untouched initial values reach the submit handler too. Keys in `:initial-values`
+alone do not register fields.
 
-## Field arrays and field groups
+`:initial-values` accepts a map or a dereferenceable value containing one. Use a
+Reagent atom, reaction or cursor for reactive updates. Once a field stores a value,
+edits generally take precedence. The display lookup uses ClojureScript `or`, so
+`false` and `nil` can fall through to a fallback. An empty string stays empty.
 
-`FieldArray` and `FieldGroup` register a field whose value is itself a list of sub-forms or a
-single nested sub-form. Both take `:form` (a form, or a form-id keyword) and `:name` (the
-field name they register under on the parent), plus a render prop.
+### Custom controls
 
-**`FieldGroup`** — render prop receives the nested form; register fields on it like any
-other form:
+A checkbox needs `event.target.checked`. A date picker may call its handler with
+a date directly. In both cases, store the value your submit handler should receive.
 
 ```clojure
-[form/FieldGroup {:form parent-form :name :billing-address}
- (fn [nested-form]
-   [:div.address-group
-    [:div.form-group
-     [:label "Street"]
-     [:input (api/register-field nested-form :street {:validators [v/required]})]
-     (when-let [err (api/get-field-display-error nested-form :street)] [:span.error err])]])]
+(defn newsletter [f]
+  [:label
+   [:input (fields/register-field f :newsletter
+             {:type "checkbox"
+              :checked (boolean (fields/get-raw-field-value f :newsletter))
+              :on-change #(fields/change-field-value f :newsletter
+                                                     (.. % -target -checked))})]
+   "Send me news"])
 ```
 
-**`FieldArray`** — render prop receives `(add-fn remove-fn forms)`: call `add-fn` (optionally
-with a map of initial values) to append a sub-form, `(remove-fn index)` to drop one, and
-render `forms` (a vector of sub-forms) yourself:
+This checkbox starts unchecked. For a picker that accepts `:selected` and calls
+`:on-change` with a `js/Date`, pass `:selected (fields/get-field-display-value f :date)`
+and `:on-change #(fields/change-field-value f :date %)` in the config. Use the same
+type for the initial value and format it when building the request.
+
+## Submitting
+
+`form/create-form-submission` is a macro. Its three bindings are the form, the
+values map and a local `dispatch` function. You can destructure values or use `_`
+for an unused binding.
+
+The handler prevents the browser's default submit, touches and validates all
+registered fields, and skips the body if any fail or a submission is already in
+progress. Otherwise, **call `dispatch` exactly once before the body returns**.
+
+| Pass to `dispatch` | Outcome |
+| --- | --- |
+| `nil` | Success. Clears the form error. |
+| An error string | Failure. The string appears in `fields/get-form-display-error`. |
+| A promise resolving to either | Keeps `fields/get-is-submitting` true and hides the old error until the promise settles. |
+
+For async work, dispatch the promise immediately. Calling `dispatch` later inside
+a callback leaves the submission unhandled. Missing or repeated calls, invalid
+outcomes, exceptions and rejected promises mark the form failed and propagate an
+error. For a promise, the handler returns a chained promise that tests can await.
+Report expected failures by resolving to a message.
+
+### Send the form to a server
+
+If you also use [reagent-http-api](http-api.md), its `raw-execute` function gives
+you one request's result on a core.async channel. Adapt it to the promise expected
+by `signup`. This example assumes `POST /api/accounts` returns JSON or a 204 response.
 
 ```clojure
-[form/FieldArray {:form parent-form :name :items}
- (fn [add-fn remove-fn item-forms]
-   [:div
-    (doall
-     (map-indexed
-      (fn [idx item-form]
-        ^{:key idx}
-        [:div.item-row
-         [:input (api/register-field item-form :title {:placeholder "Item title"})]
-         [:input (api/register-field item-form :qty {:type "number" :validators [v/required]})]
-         [:button {:type "button" :on-click #(remove-fn idx)} "Remove"]
-         (when-let [err (api/get-field-display-error item-form :qty)] [:span.error err])])
-      item-forms))
-    [:button {:type "button" :on-click #(add-fn {:qty 1})} "+ Add item"]])]
+(ns example.accounts
+  (:require [bangmod.http-api.core :as http]
+            [clojure.core.async :as a]
+            [example.signup :as signup]))
+
+(http/defapi :accounts {:base-url "/api"}
+  {:create {:method :post :uri "/accounts" :request-format :json}})
+
+(defn create-account! [values]
+  (js/Promise.
+    (fn [resolve _]
+      (a/take! (http/raw-execute :accounts :create {:params values})
+               (fn [{:keys [success? data]}]
+                 (resolve (when-not success?
+                            (or (get-in data [:response :message])
+                                "Could not create the account."))))))))
+
+(defn page []
+  [signup/signup create-account!])
 ```
 
-On the parent, the array is one field: `(api/get-form-values parent)` gives `:items` as a
-vector of row maps, and the field's validator runs `validate-all-fields` on every row, so a
-row error blocks the parent's submit and surfaces as
-`(api/get-field-display-error parent :items)` (the first row's first error). Values passed
-to `add-fn` are set through `change-field-value`, i.e. as touched values, not as initial
-values — a validator on such a field runs right away.
+Keep the fallback message. A timeout may have no response, and a server may return
+a null message. Resolving to `nil` in either case would report success.
 
-### Rows and `:initial-values`
+## Group related fields
 
-The parent's `:initial-values` for the array's name is a vector of row maps. On render the
-array makes sure there is at least one row per entry — `[{...} {...} {...}]` shows up as
-three rows, each sub-form reading its own map as its initial values — and any rows added
-past that start empty (or from what you gave `add-fn`).
-
-That "at least one row per entry" is a live rule, re-checked on every render, which is what
-makes `:initial-values` reactive for arrays: pass a reaction/atom holding the list and rows
-appear as the list grows. It is also why removing a row has two possible meanings, which is
-what `:element-removal-strategy` chooses between.
-
-### Removing rows: `:element-removal-strategy`
-
-`(remove-fn idx)` always drops the sub-form at `idx`. What happens to the initial-values
-entry that row was reading is the strategy:
-
-| Strategy | Who owns the removal | What `remove-fn` does | Use when |
-| --- | --- | --- | --- |
-| `:both` (default) | the array | drops the sub-form **and** hides that entry of `:initial-values` from the array, so the remaining rows keep lining up with their original entries and the slot is not re-filled | `:initial-values` is a plain value (or you never change it yourself); the array's rows *are* the truth until submit |
-| `:element-only` | your code | drops the sub-form only; `:initial-values` is left alone — it is expected to lose that entry itself | `:initial-values` is a reaction over app state you update on removal (deleted on the server, removed from an atom, ...) |
-
-With `:both`, a form created as
+Use `form/FieldGroup` for a nested map. Both nested components accept a parent
+form or a registered form ID as `:form`. The `:name` key determines where the
+nested value appears on the parent.
 
 ```clojure
-(form/create-form :order {:initial-values {:items [{:title "A"} {:title "B"} {:title "C"}]}})
+(defn address [parent]
+  [form/FieldGroup {:form parent :name :billing}
+   (fn [billing]
+     [:fieldset
+      [:legend "Billing address"]
+      [input billing :street "Street" "text"]
+      [input billing :city "City" "text"]])])
 ```
 
-renders A, B, C; `(remove-fn 1)` leaves A and C, and they stay A and C — the array remembers
-that the second entry is gone and does not re-add it from the still-three-entry
-`:initial-values`. Submit produces `{:items [{:title "A"} {:title "C"}]}`.
+With the `input` component from the quick start, both fields are required.
+A successful submission includes a map such as
+`{:billing {:street "12 Main Road" :city "Bangkok"}}`.
 
-With `:element-only`, the array removes the sub-form and trusts *you* to shrink the source,
-because the "one row per entry" rule will otherwise put a row straight back:
+## Add and remove rows
+
+Use `form/FieldArray` for a vector of maps. Its child function receives an add
+function, a remove function and the current sequence of row forms.
 
 ```clojure
-(defonce items (r/atom [{:title "A"} {:title "B"} {:title "C"}]))
-(form/create-form :order {:initial-values (r/reaction {:items @items})})
-
-[form/FieldArray {:form :order :name :items :element-removal-strategy :element-only}
- (fn [add-fn remove-fn item-forms]
-   ...
-   [:button {:type "button"
-             :on-click (fn []
-                         (remove-fn idx)
-                         (swap! items #(into (subvec % 0 idx) (subvec % (inc idx)))))}
-    "Remove"]
-   ...)]
+(defn items [parent]
+  [form/FieldArray {:form parent :name :items}
+   (fn [add! remove-at! rows]
+     [:div
+      (doall
+        (map-indexed
+          (fn [i row]
+            ^{:key (goog/getUid row)}
+            [:div
+             [:label "Item"
+              [:input (fields/register-field row :title
+                        {:id (str "item-" i) :validators [required]})]]
+             (when-let [error (fields/get-field-display-error row :title)]
+               [:p {:role "alert"} error])
+             [:button {:type "button" :on-click #(remove-at! i)} "Remove"]])
+          rows))
+      [:button {:type "button" :on-click #(add!)} "Add item"]])])
 ```
 
-Do both in the same handler, synchronously: rows shift to follow their entries by position,
-so if `:initial-values` still has the old entry when the next render runs, the array
-re-fills to the old length — the rows after `idx` show the shifted entries, and an empty
-row appears at the end once your source does shrink. (If the removal is an async server
-call, remove from the local source first and reconcile after; don't wait for the response.)
+Render `[items order]` inside a form created like this.
 
-Mixing them up is the failure mode to know: shrinking the source yourself under `:both`
-removes the entry twice — the array hides one slot *and* the source lost one — so the row
-after the removed one goes blank; leaving the source alone under `:element-only` brings the
-row back.
+```clojure
+(def order
+  (form/create-form :order
+    {:initial-values {:items [{:title "A"} {:title "B"} {:title "C"}]}}))
+```
+
+Remove the middle row and submit. The result is
+`{:items [{:title "A"} {:title "C"}]}`. Calling `(add! {:title "D"})` appends a
+row with `:title` already touched. The map supplies edits through `change-field-value`.
+Validators supplied by the row's inputs become available when those inputs register.
+
+Both nested components register one field on the parent. Parent validation asks
+the nested forms to validate, and a nested error blocks submission. The first
+error for the array is available from `(fields/get-field-display-error order :items)`.
+
+### Choose who removes the initial value
+
+On each render the array fills missing rows to match the number of initial entries.
+A growing reactive source can therefore add rows. Shrinking the source alone does
+not remove existing row forms.
+
+| `:element-removal-strategy` | What to do when the user removes a row |
+| --- | --- |
+| `:both` (default) | Call `(remove-at! i)`. The array removes the form and hides that initial entry internally. Leave your source alone. |
+| `:element-only` | Call `(remove-at! i)` and remove the same entry from your reactive source in the same handler. |
+
+For `:element-only`, suppose `source` is the Reagent atom passed as `:initial-values`
+and `:items` is a vector. To remove an entry from that vector, use
+`:on-click #(remove-item! source remove-at! i)` with this helper.
+
+```clojure
+(defn remove-item! [source remove-at! i]
+  (remove-at! i)
+  (swap! source update :items
+         (fn [xs] (into (subvec xs 0 i) (subvec xs (inc i))))))
+```
+
+Update the local source before waiting for a server. If the old entry survives
+until the next render, the row can reappear. If you also shrink the source under
+`:both`, the next row can lose its initial value.
 
 ## API reference
 
-Two namespaces. `bangmod.form.core` creates forms and holds the nested-form components;
-`bangmod.form.api` is everything you do *with* a form — the `IForm` protocol, every function
-taking the form as its first argument: `(api/register-field form :email {...})`.
+`bangmod.form.core` creates and looks up forms, provides `FieldGroup` and `FieldArray`,
+and builds the submit handler. All operations below come from `bangmod.form.api`
+and take the form `f` first. Getters return values you can use directly in a view.
 
-`bangmod.form.core`:
-
-| Function / component | Description |
+| Field operation | Result |
 | --- | --- |
-| `(create-form form-id)` / `(create-form form-id {:keys [initial-values]})` | Creates and registers a form under `form-id`. `initial-values` is a map of `field-name -> value` (or anything derefable holding one — reagent atom/reaction/cursor, plain atom), used before a field is touched. |
-| `(get-form form-id)` | The form registered under `form-id`, from anywhere. Throws if there is none. |
-| `(create-form-submission form [form values dispatch] body...)` | **Macro.** Builds the `:on-submit` handler: on a valid submit the body runs with the form, its values and a `dispatch` it must call exactly once — see [Submitting](#submitting). |
-| `(create-success-submission-result)` / `(create-failed-submission-result msg)` | The two values an `on-submit` fn given to the lower-level `api/handle-submit` must produce, directly or via a `core.async` channel. Not used with `create-form-submission`. |
-| `FieldArray`, `FieldGroup` | Components for repeating/nested field groups — see below. |
+| `(register-field f k config)` | Registers or updates a field and returns input props. |
+| `(deregister-fields f k)` | Removes the field and its validators. Also accepts a collection of names. Use when hiding a field should exclude it from submission. |
+| `(get-field-display-value f k)` | Value shown with initial and default fallbacks. |
+| `(get-raw-field-value f k)` | Stored value without fallbacks. |
+| `(get-field-display-error f k)` | Error once touched, otherwise `nil`. |
+| `(change-field-value f k value)` | Stores the value, marks the field touched and validates. |
+| `(touch f k)` | Initializes the field on first touch and validates each time. |
+| `(validate-field f k)` | Rechecks the raw value without marking the field touched. |
 
-`bangmod.form.api` — `form` is always the first argument:
-
-| Function | Description |
+| Form operation | Result |
 | --- | --- |
-| `(register-field form field-name field-config)` | Registers a field, returns input props: `:value`, `:on-change`, `:on-blur`, `:on-focus`, `:id`, `:type`, `:placeholder`, plus anything else from `field-config`. See below for `field-config`. |
-| `(deregister-fields form field-name-or-list)` | Removes one field (keyword) or several (collection) from form state. |
-| `(get-field-display-value form field-name)` | Current value, falling back to initial value then `:default-value`. |
-| `(get-field-display-error form field-name)` | Current error, or `nil` if the field hasn't been touched. |
-| `(get-raw-field-value form field-name)` | Current value with no fallback. |
-| `(change-field-value form field-name value)` | Sets a value, marks touched, validates. What the default `:on-change` calls. |
-| `(validate-field form field-name)` | Re-runs validators against the current value. |
-| `(touch form field-name)` | Marks touched (so its error becomes visible) and validates, without changing value. |
-| `(get-all-fields-errors form)` | `({:field name :error err} ...)` for every field currently in error. |
-| `(get-form-values form)` | A plain map of every field's current raw value — the same map a submission body receives as `values`, available any time, not just at submit. A field nobody has touched yet reads `nil` here, not its initial value (`touch` copies the initial value in; a submit touches everything first). |
-| `(validate-all-fields form)` | Touches and validates every field, returns the first error found (or `nil`). The same check a submit runs, without submitting — a "can I move to the next wizard step" check. |
-| `(get-initial-values form)` | The form's `:initial-values`, as given to `create-form`. |
-| `(get-is-submitting form)` | `true` while a submission is in flight. |
-| `(get-form-display-error form)` | Form-level error from `create-failed-submission-result` (or from an `on-submit` that threw). `nil` while submitting. |
-| `(handle-submit form on-submit-fn)` | The lower-level submit handler `create-form-submission` supersedes: returns an `:on-submit` handler that calls `(on-submit-fn values)` and expects a submission result (or a core.async read port of one) back. |
-| `(start-submission form)` | The gate both submit paths go through: touches every field, then — unless a submission is in flight or a field is in error — marks the form submitting and returns the values map. `nil` when it refused. Pair with `handle-form-submission-result` (`[:success]` / `[:failed msg]`) only if you are building your own submit handler. |
+| `(get-initial-values f)` | Current contents of the initial values source. |
+| `(get-form-values f)` | Map of stored values including nested maps and vectors. |
+| `(get-all-fields-errors f)` | Sequence of `{:field k :error message}` entries for current errors. |
+| `(validate-all-fields f)` | Touches and validates all fields. Returns the first error or `nil`. Useful before advancing a wizard. |
+| `(get-is-submitting f)` | Truthy during submission. |
+| `(get-form-display-error f)` | Submission error, hidden while submitting. |
 
-(The protocol's remaining three — `-init-form`, `make-field-subscription`,
-`handle-form-submission-result` — are what the form calls on itself; nothing to call.)
+### Lower-level submission handlers
 
-Every getter that reads state (`get-field-display-value`, `get-field-display-error`,
-`get-form-display-error`, ...) returns the value, not a reaction, and reading it inside a
-render registers the reactive dependency — call it where you use it.
+`(fields/handle-submit f on-submit)` builds an event handler that calls
+`(on-submit values)`. Return `(form/create-success-submission-result)` or
+`(form/create-failed-submission-result message)` directly or on a core.async read
+port. These result vectors belong to this API. The macro takes `nil`, a string or
+a promise through `dispatch`.
 
-`field-config` keys for `register-field`:
+For a custom handler, `(fields/start-submission f)` performs the same validation
+and in-flight check. If it returns `nil`, stop. If it returns a values map, finish
+with `(fields/handle-form-submission-result f result)` to clear the submitting state.
 
-- `:validators` — vector of validator functions (below). Default `[]`.
-- `:default-value` — value before the field has a real or initial value.
-- `:id` — defaults to `field-name`. `:type` — defaults to `"text"`. `:placeholder` — no
-  default; passed through only if you provide one.
-- `:on-change` / `:on-blur` / `:on-focus` — override the generated handler.
+### Keep large forms responsive
 
-### Writing a validator
-
-A validator is a 1-arg function: the field's raw value in, an error (truthy, conventionally
-a string) or `nil` out. Validators run in order; the first to return an error wins.
-
-```clojure
-(defn required [value]
-  (when (clojure.string/blank? (str value))
-    "This field is required."))
-```
-
-### Submitting
-
-```clojure
-(form/create-form-submission form [form values dispatch]
-  body...)
-```
-
-A macro that reads like a `fn` with the form in front, and returns the handler to put on
-`:on-submit`. The binding vector is exactly three names — the form, the values map, and
-`dispatch` — and each may destructure (`[_ {:keys [email password]} dispatch]` is the usual
-shape).
-
-On submit it calls `.preventDefault`, touches and validates every field, and — only if none
-now has an error and no submission is already in flight — marks the form submitting and
-runs the body once. If any field has an error the body never runs; the errors are already
-visible since every field was just touched.
-
-The body reports the outcome by calling `dispatch` **exactly once** with one of:
-
-| `dispatch` argument | Meaning |
-| --- | --- |
-| `nil` | Success. `get-is-submitting` clears, `get-form-display-error` is `nil`. |
-| a string | Failure. `get-is-submitting` clears, `get-form-display-error` becomes the string. |
-| a promise | Resolves to either of the above; the form stays submitting until it settles. |
-
-```clojure
-(dispatch nil)                                   ; done
-(dispatch "Passwords don't match.")              ; sync failure
-(dispatch (-> (ch->promise (http-api/raw-execute :auth :login {:params values}))
-              (.then (fn [{:keys [success? data]}]
-                       (when-not success?
-                         (or (get-in data [:response :message]) "Login failed."))))))
-```
-
-Mapping a response to `nil`-or-message is the whole integration: a promise's `.then` that
-returns `nil` on success and the error string otherwise. Keep the fallback, and keep it an
-`or`: a network failure has no `:response` and a server may send `"message": null`, and a bare
-`nil` would report either as success. For a core.async channel, a
-two-line `ch->promise` (see the quick start) is all the bridge you need.
-
-Everything else is a programming error, and is treated as one — the form is marked failed
-with the error's message (so it never sticks in a submitting state) **and the error is
-thrown**:
-
-- `dispatch` called with anything but `nil`, a string or a promise
-- `dispatch` called more than once
-- the body returns without ever calling `dispatch` — the submission is unhandled
-- the promise rejects, or resolves to anything but `nil` or a string (these surface as a
-  rejected promise, i.e. an "Uncaught (in promise)" in the console)
-- the body itself throws
-
-The lower-level `(api/handle-submit form on-submit-fn)` still exists: `on-submit-fn` gets
-the values map and must return
-`(create-success-submission-result)` / `(create-failed-submission-result msg)`, directly or
-via a core.async read port; a throwing `on-submit-fn` becomes a failed submission. Both
-paths share `api/start-submission` and `api/handle-form-submission-result`, so their state
-transitions are identical.
-
-## Gotchas
-
-- **The default `:on-change` assumes a native DOM change event** — see "Custom controls"
-  above for anything else.
-- **An invalid submit touches every field and returns; the submission body never runs.**
-  There's no separate "on invalid" callback — check `get-field-display-error` /
-  `get-all-fields-errors` in render.
-- **A submission body that never calls `dispatch` throws** — every path through the body
-  must end in one `dispatch`. A `(when ...)` that falls through to `nil` without dispatching
-  is the classic way to hit this.
-- **`get-form-display-error` goes quiet while submitting**, so a stale error from a previous
-  attempt won't flash before the new attempt's result replaces it.
-- **`create-form` registers into process-global state keyed by `form-id`.** Calling it again
-  with the same id silently replaces the previous form in that registry — a component still
-  holding the old `ReagentForm` value keeps working, just disconnected from what `get-form`
-  now resolves to elsewhere.
+Read each field's display value and error in the component that renders it.
+Reagent tracks those values separately. A component that reads all fields can
+still re-render on every edit. Split sections into components and reserve
+`get-form-values` for places that need the whole map. Groups and arrays expose
+their combined values through reactions, so editing a row doesn't write the
+parent form's state on each keystroke.

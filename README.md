@@ -1,52 +1,18 @@
 # reagent-toolkit
 
-Three small, independent ClojureScript libraries for [Reagent](https://reagent-project.github.io/)
-/ [re-frame](https://day8.github.io/re-frame/) front-ends, extracted from a production
-monorepo where they lived as `bangmod.router`, `bangmod.form` and `bangmod.http-api`. They
-release together from one repo but ship as separate artifacts, so you only pull in what you
-use — take `reagent-router` without dragging in a form library or an HTTP client.
+Build forms, fetch data and route between pages in [Reagent](https://reagent-project.github.io/).
+Each feature ships as a separate ClojureScript library, so you can start with just one.
 
-| Artifact                                  | Namespace            | What it does                                                 | Docs                                 |
-| ------------------------------------------ | -------------------- | ------------------------------------------------------------ | ------------------------------------- |
-| `io.github.bangmodcloud/reagent-form`     | `bangmod.form.*`     | One-expression fields; per-field reactions keep big forms from re-rendering on every keystroke | [docs/form.md](docs/form.md)         |
-| `io.github.bangmodcloud/reagent-http-api` | `bangmod.http-api.*` | Declarative HTTP + SSE client, GET and live-stream on one URI | [docs/http-api.md](docs/http-api.md) |
-| `io.github.bangmodcloud/reagent-router`   | `bangmod.router.*`   | bidi + pushy routing, each feature registers its own routes   | [docs/router.md](docs/router.md)     |
-
-Each doc covers its module on its own: a quick start, the full API, worked examples, and
-the gotchas worth knowing before you rely on it.
-
-## 30-second tour
-
-```clojure
-;; form: register-field returns ready-to-spread input props; dispatch nil or an error message
-(let [login (form/create-form :login)]
-  [:form {:on-submit (form/create-form-submission login [_ {:keys [email]} dispatch]
-                       (dispatch (when-not (valid-email? email) "Unknown email")))}
-   [:input (api/register-field login :email {:type "email" :validators [v/required]})]
-   (when-let [err (api/get-field-display-error login :email)] [:span.error err])])
-
-;; http-api: declare the endpoints, execute one, deref it. A GET and a live stream read the same
-(defapi :account {:base-url "https://api.example.com"}
-  {:get             {:method :get :uri "/api/account/me" :response-format :json}
-   :changes         {:method :sse :uri "/api/account/me"}                    ; the same URI, live
-   :history-changes {:method :sse :uri "/api/account/me/history"}})
-(defn account-page []
-  (r/with-let [account        (http-api/execute :account :get)               ; HTTP GET, fired once
-               account-stream (http-api/execute :account :history-changes)]  ; SSE, opened once
-    [:div
-     [:h1 (:name (:data @account))]
-     [:p "Entries: " (count (:entries (:data @account-stream)))]]            ; the latest frame
-    (finally (http-api/unsubscribe! account)                                 ; no-op: a request
-             (http-api/unsubscribe! account-stream))))                       ; closes the stream
-
-;; router: each feature registers its own routes; one panel renders whichever matched
-(router/register-routes ["" {"/dashboard" [:dashboard dashboard-view]}])
-[router-views/matched-route-panel]
-```
+| I want to… | Library | Start here |
+| --- | --- | --- |
+| Validate inputs, submit a form or edit a list of rows | [reagent-form](docs/form.md) | [Build a form](docs/form.md#quick-start) · [Add and remove rows](docs/form.md#add-and-remove-rows) |
+| Fetch JSON, send a command or display live updates | [reagent-http-api](docs/http-api.md) | [Make a request](docs/http-api.md#quick-start) · [Follow a stream](docs/http-api.md#show-live-updates) |
+| Show a page for a URL and support browser history | [reagent-router](docs/router.md) | [Start the router](docs/router.md#quick-start) · [Test a URL](docs/router.md#test-a-route-table) |
 
 ## Installation
 
-### From Clojars
+In a ClojureScript app with React and React DOM available, add the entries you need
+to the `:deps` map in `deps.edn`. All three libraries are available on Clojars.
 
 ```clojure
 {:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.9.0"}
@@ -54,81 +20,97 @@ the gotchas worth knowing before you rely on it.
         io.github.bangmodcloud/reagent-router   {:mvn/version "0.9.0"}}}
 ```
 
-### As a git dependency
+**Upgrading from 0.8.0?** HTTP request reactions now start empty and each SSE
+stream has its own state. See the [migration notes](CHANGELOG.md#090---2026-12-17).
 
-`:deps/root` points tools.deps at a subdirectory. The explicit `:git/url` matters: without
-it, tools.deps would infer `github.com/bangmodcloud/reagent-router` from the library name,
-which isn't where this code lives, and it's also what lets two modules from the same repo
-coexist in one dependency map.
+### Install from Git
+
+To use a specific revision, replace the Clojars entry for that module with a Git
+dependency. This example pins the router to the same release.
 
 ```clojure
 {:deps {io.github.bangmodcloud/reagent-router
         {:git/url   "https://github.com/bangmodcloud/reagent-toolkit.git"
          :git/tag   "v0.9.0"
-         :git/sha   "<sha>"
+         :git/sha   "022725ba8c61d7c516c3f1ba1addc635e0c67dfe"
          :deps/root "modules/reagent-router"}}}
 ```
 
+All modules share the same `:git/url`. For another library, change both the dependency
+name and `:deps/root` to match its directory under [modules](modules).
+
+## Try a form
+
+With just `reagent-form` installed, render `[greeting]` in an existing Reagent view.
+Submit an empty name to see the validation message, then enter a name and try again.
+
+```clojure
+(ns example.greeting
+  (:require [bangmod.form.api :as fields]
+            [bangmod.form.core :as form]
+            [clojure.string :as str]
+            [reagent.core :as r]))
+
+(defn required [value]
+  (when (str/blank? value) "Enter your name."))
+
+(defn greeting []
+  (r/with-let [f (form/create-form :greeting)
+               saved (r/atom nil)
+               submit (form/create-form-submission f [_ {:keys [name]} dispatch]
+                        (reset! saved name)
+                        (dispatch nil))]
+    [:form {:on-submit submit}
+     [:label "Name " [:input (fields/register-field f :name {:validators [required]})]]
+     (when-let [error (fields/get-field-display-error f :name)]
+       [:p {:role "alert"} error])
+     [:button {:type "submit"} "Say hello"]
+     (when @saved [:p "Hello, " @saved "!"])]))
+```
+
+`register-field` supplies the input props. The submit handler runs only after validation
+passes. Here `(dispatch nil)` reports success. For a server request, you can
+[dispatch a promise](docs/form.md#send-the-form-to-a-server) instead.
+
 ## Design
 
-- **Unified versioning** — all three modules release at the same version number, so there's
-  no compatibility matrix to remember.
-- **No cross-dependencies** — the modules don't depend on each other.
-- **Each `modules/*/deps.edn` is the published dependency list** for that artifact — kept
-  tight on purpose, since it's exactly what a consumer inherits.
+The modules share a version and release together. Each ships its own sources and
+dependency list, and none depends on the other two. The form library works with
+Reagent alone. The HTTP client can mirror results into [re-frame](https://day8.github.io/re-frame/),
+and the router publishes route state there when it starts.
 
-## Repo layout
-
-```
-reagent-toolkit/
-├── deps.edn              # root: modules wired via :local/root, plus dev/test/build aliases
-├── build.clj              # tools.build — jar / install / deploy, one module or all
-├── shadow-cljs.edn        # :node-test build
-├── docs/                  # per-module docs
-│   ├── form.md
-│   ├── http-api.md
-│   └── router.md
-├── modules/
-│   ├── reagent-form/{deps.edn, src/bangmod/form/}
-│   ├── reagent-http-api/{deps.edn, src/bangmod/http_api/}
-│   └── reagent-router/{deps.edn, src/bangmod/router/}
-└── test/                  # tests for all modules (root classpath sees all three)
-```
+The root [deps.edn](deps.edn) loads each module via `:local/root`, so edits under
+`modules/` are available to the REPL and tests without an install step.
+For Claude Code, see the [toolkit skill](.claude/skills/bmc-reagent-toolkit/SKILL.md).
 
 ## Development
 
-```bash
-clj -M:dev    # REPL with all three modules + ClojureScript on the classpath
+Use the Clojure CLI, a JDK and Node.js. [CI](.github/workflows/ci.yml) uses Java 21
+and Node 20. From the repository root, start a REPL with `clojure -M:dev` or run
+the same checks as CI.
 
-clj -M:test -m shadow.cljs.devtools.cli compile test && node target/node-tests.js
-
-clj -M:test -m shadow.cljs.devtools.cli compile lib-check   # compile every public namespace
+```sh
+clojure -M:test -m shadow.cljs.devtools.cli compile test
+node target/node-tests.js
+clojure -M:test -m shadow.cljs.devtools.cli compile lib-check
+clojure -T:build jar-all
 ```
 
-The test build is `:node-test`, so it only loads namespaces free of browser globals —
-`cljs-ajax` and `pushy` touch `js/XMLHttpRequest`/`js/window` at load time, which is why
-`reagent-http-api`'s decision logic lives in `request.cljc`/`retry.cljc`/`sse.cljc`, apart
-from the transport in `internal.cljs`.
+The Node tests exercise the logic that runs without a browser. `lib-check` also
+compiles the browser-facing namespaces and a form macro example. It resolves React
+to globals, so these checks need no npm install. The jars land in `target/`.
 
-## Building and releasing
+### Build and release
 
-```bash
-clj -T:build clean
-clj -T:build jar-all                                 # target/*.jar
-clj -T:build install-all                             # into ~/.m2
-clj -T:build jar :module '"reagent-router"'          # just one module
-clj -T:build deploy-all :version '"0.9.0"'           # to Clojars
-```
-
-`deploy` reads `CLOJARS_USERNAME`/`CLOJARS_PASSWORD` (a
-[deploy token](https://github.com/clojars/clojars-web/wiki/Deploy-Tokens)) from the
-environment. To cut a release: bump the changelog, tag `vX.Y.Z`, push the tag — the release
-workflow builds and deploys all three modules.
-
-> The `io.github.bangmodcloud` group must be [verified on
-> Clojars](https://github.com/clojars/clojars-web/wiki/Verified-Group-Names) (proving
-> ownership of the `bangmodcloud` GitHub org) before the first deploy will be accepted.
+- Run `clojure -T:build install-all` to try the modules from your local Maven repository.
+- To build one jar, run `clojure -T:build jar :module '"reagent-router"'` in Bash.
+- `clojure -T:build clean` removes `target/`. See [build.clj](build.clj) for all tasks.
+- To release, update the [changelog](CHANGELOG.md) and dependency examples, then tag
+  the release commit `vX.Y.Z` and push the tag. The [release workflow](.github/workflows/release.yml)
+  runs the checks and publishes all three modules with `deploy-all`. It sets
+  `RELEASE_VERSION` from the tag and reads `CLOJARS_USERNAME` and `CLOJARS_PASSWORD`
+  (a [deploy token](https://github.com/clojars/clojars-web/wiki/Deploy-Tokens)) from GitHub secrets.
 
 ## License
 
-MIT © 2026 bangmodcloud. See [LICENSE](LICENSE).
+[MIT](LICENSE) © 2026 bangmodcloud

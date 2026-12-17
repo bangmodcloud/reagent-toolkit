@@ -15,9 +15,9 @@ In a ClojureScript app with React and React DOM available, add the entries you n
 to the `:deps` map in `deps.edn`. All three libraries are available on Clojars.
 
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.9.0"}
-        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.9.0"}
-        io.github.bangmodcloud/reagent-router   {:mvn/version "0.9.0"}}}
+{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.9.1"}
+        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.9.1"}
+        io.github.bangmodcloud/reagent-router   {:mvn/version "0.9.1"}}}
 ```
 
 **Upgrading from 0.8.0?** HTTP request reactions now start empty and each SSE
@@ -26,7 +26,7 @@ stream has its own state. See the [migration notes](CHANGELOG.md#090---2026-12-1
 ### Install from Git
 
 To use a specific revision, replace the Clojars entry for that module with a Git
-dependency. This example pins the router to the same release.
+dependency. This example pins the router to v0.9.0.
 
 ```clojure
 {:deps {io.github.bangmodcloud/reagent-router

@@ -5,14 +5,14 @@ description: Implement, review, debug or migrate ClojureScript using bangmod.for
 
 # reagent-toolkit for Reagent apps
 
-Target **0.9.0**. Check the project's dependency version, namespace aliases and existing
+Target **0.9.1**. Check the project's dependency version, namespace aliases and existing
 registrations first. Preserve the app's endpoint names, payloads, route keys and auth
 conventions. Choose only the modules the task needs.
 
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.9.0"}
-        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.9.0"}
-        io.github.bangmodcloud/reagent-router   {:mvn/version "0.9.0"}}}
+{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.9.1"}
+        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.9.1"}
+        io.github.bangmodcloud/reagent-router   {:mvn/version "0.9.1"}}}
 ```
 
 Reagent 2, re-frame and core.async arrive transitively. The app supplies npm `react` and
@@ -297,7 +297,7 @@ fields, read the other with `get-raw-field-value` or dispatch a message from the
 
 | Getter | Result |
 | --- | --- |
-| `(fields/get-field-display-value f k)` | Stored, else initial, else `:default-value`. |
+| `(fields/get-field-display-value f k)` | The first that is not nil: stored, initial, `:default-value`. `false` counts. |
 | `(fields/get-raw-field-value f k)` | Stored value only. Nil until touched. |
 | `(fields/get-form-values f)` | Map of stored values. Untouched fields are nil. |
 
@@ -307,24 +307,27 @@ field are not submitted. `:default-value ""` keeps an untouched text field from
 submitting nil, on which `str/trim` throws. DOM inputs store strings, with `:type "number"`
 and in a `:select` too. Parse them in the submit body.
 
-**Keep `true` out of `:initial-values`.** The fallback uses `or`, so a stored `false` still
-displays the initial `true` while `false` is submitted. For a checkbox, read the raw value
-and store the starting value instead.
+Storing nil in a field with an initial value displays the initial value again while nil is
+submitted. Use another value, such as `""`, for a field the user can clear.
+
+A checkbox reads `target.checked`. `:default-value false` makes an untouched box submit
+`false`, and an initial value of `true` starts it ticked. This needs 0.9.1, see
+[older versions](#migrate-an-older-app).
 
 ```clojure
 (defn checkbox [f k label]
   [:label
    [:input (fields/register-field f k
              {:type "checkbox"
-              :checked (boolean (fields/get-raw-field-value f k))
+              :default-value false
+              :checked (fields/get-field-display-value f k)
               :on-change #(fields/change-field-value f k (.. % -target -checked))})]
    label])
 
 (defn preferences []
-  (r/with-let [f     (doto (form/create-form :preferences)
-                       (fields/change-field-value :news true))
+  (r/with-let [f     (form/create-form :preferences {:initial-values {:news true}})
                save! (form/create-form-submission f [_ {:keys [news role]} dispatch]
-                       (js/console.log (boolean news) role)
+                       (js/console.log news role)
                        (dispatch nil))]
     [:form {:on-submit save!}
      [checkbox f :news "Send me news"]
@@ -608,6 +611,11 @@ Call `init!` once, as the build's `:init-fn`. With one table per feature, call
   values. Each handle now starts empty, so `(pos? (:message-count @stream))` is enough.
   Never compare counts across streams. Change `(nil? @stream)` to a `:message-count` test.
   A remounted HTTP view shows loading again, not the last answer.
+- **Before 0.9.1.** Forms skipped `false` as if it were nil, so a box with an initial `true`
+  could not be unticked on screen, and an initial `false` under `:default-value true`
+  submitted `true`. If the app cannot upgrade, keep `true` out of `:initial-values` and
+  `:default-value`: store it with `(fields/change-field-value f k true)` after `create-form`
+  and read `:checked` from `get-raw-field-value`.
 
 ## Check the change
 

@@ -122,7 +122,21 @@ a date directly. In both cases, store the value your submit handler should recei
    "Send me news"])
 ```
 
-This checkbox starts unchecked. For a picker that accepts `:selected` and calls
+This checkbox starts unchecked. To start it checked, store the value when you create
+the form.
+
+```clojure
+(r/with-let [f (doto (form/create-form :preferences)
+                 (fields/change-field-value :newsletter true))]
+  [newsletter f])
+```
+
+Avoid `:initial-values {:newsletter true}` here. The raw value is `nil` until the first
+touch, so the box would start unchecked and still submit `true`. Reading
+`get-field-display-value` instead would keep the box checked after the user clears it,
+because a stored `false` falls back to the initial `true`.
+
+For a picker that accepts `:selected` and calls
 `:on-change` with a `js/Date`, pass `:selected (fields/get-field-display-value f :date)`
 and `:on-change #(fields/change-field-value f :date %)` in the config. Use the same
 type for the initial value and format it when building the request.

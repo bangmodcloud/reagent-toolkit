@@ -39,6 +39,17 @@ dependency. This example pins the router to the same release.
 All modules share the same `:git/url`. For another library, change both the dependency
 name and `:deps/root` to match its directory under [modules](modules).
 
+### Add the Claude Code skill
+
+The [toolkit skill](.claude/skills/bmc-reagent-toolkit/SKILL.md) teaches Claude Code these
+libraries. It is one self-contained file. From the root of your app, download it and
+commit it, then repeat this when you upgrade the libraries.
+
+```sh
+curl --create-dirs -o .claude/skills/bmc-reagent-toolkit/SKILL.md \
+  https://raw.githubusercontent.com/bangmodcloud/reagent-toolkit/main/.claude/skills/bmc-reagent-toolkit/SKILL.md
+```
+
 ## Try a form
 
 With just `reagent-form` installed, render `[greeting]` in an existing Reagent view.
@@ -81,7 +92,6 @@ and the router publishes route state there when it starts.
 
 The root [deps.edn](deps.edn) loads each module via `:local/root`, so edits under
 `modules/` are available to the REPL and tests without an install step.
-For Claude Code, see the [toolkit skill](.claude/skills/bmc-reagent-toolkit/SKILL.md).
 
 ## Development
 

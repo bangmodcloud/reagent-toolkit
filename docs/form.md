@@ -78,7 +78,7 @@ would normally return `false`.
 | `:default-value` | Fallback for a field without a stored or initial value. |
 | `:id`, `:type` | Default to the field name and `"text"` respectively. |
 | `:on-change`, `:on-focus`, `:on-blur` | Replace the corresponding handler. |
-| `:value` | A truthy value overrides the returned prop without writing to the form. |
+| `:value` | A non-`nil` value overrides the returned prop without writing to the form. |
 | Other props | Passed through, including `:class`, `:placeholder` and accessibility attributes. |
 
 ### Displayed values and submitted values
@@ -96,15 +96,16 @@ value for that field. You can see the difference in a REPL with the aliases abov
 (fields/get-form-values profile)                ;; => {:city "Bangkok"}
 ```
 
-On the first touch, the form stores the first truthy value among the current value,
+On the first touch, the form stores the first non-`nil` value among the current value,
 the initial value and the field default. Submission touches every registered field,
 so untouched initial values reach the submit handler too. Keys in `:initial-values`
 alone do not register fields.
 
 `:initial-values` accepts a map or a dereferenceable value containing one. Use a
 Reagent atom, reaction or cursor for reactive updates. Once a field stores a value,
-edits generally take precedence. The display lookup uses ClojureScript `or`, so
-`false` and `nil` can fall through to a fallback. An empty string stays empty.
+that value takes precedence, `false` and an empty string included. Only `nil` falls back,
+so storing `nil` in a field with an initial value displays the initial value again while
+`nil` is submitted. Use another value, such as an empty string, for a field the user can clear.
 
 ### Custom controls
 
@@ -116,25 +117,16 @@ a date directly. In both cases, store the value your submit handler should recei
   [:label
    [:input (fields/register-field f :newsletter
              {:type "checkbox"
-              :checked (boolean (fields/get-raw-field-value f :newsletter))
+              :default-value false
+              :checked (fields/get-field-display-value f :newsletter)
               :on-change #(fields/change-field-value f :newsletter
                                                      (.. % -target -checked))})]
    "Send me news"])
 ```
 
-This checkbox starts unchecked. To start it checked, store the value when you create
-the form.
-
-```clojure
-(r/with-let [f (doto (form/create-form :preferences)
-                 (fields/change-field-value :newsletter true))]
-  [newsletter f])
-```
-
-Avoid `:initial-values {:newsletter true}` here. The raw value is `nil` until the first
-touch, so the box would start unchecked and still submit `true`. Reading
-`get-field-display-value` instead would keep the box checked after the user clears it,
-because a stored `false` falls back to the initial `true`.
+This checkbox starts unchecked and submits `false` if the user leaves it alone. To start
+it checked, create the form with `{:initial-values {:newsletter true}}`. Versions before
+0.9.1 ignored a stored `false` here and kept the box checked.
 
 For a picker that accepts `:selected` and calls
 `:on-change` with a `js/Date`, pass `:selected (fields/get-field-display-value f :date)`

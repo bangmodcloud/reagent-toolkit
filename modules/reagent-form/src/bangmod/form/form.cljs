@@ -1,5 +1,6 @@
 (ns bangmod.form.form
   (:require [bangmod.form.api :as api :refer [IForm]]
+            [bangmod.form.value :as form-value]
             [reagent.core :as r]
             [reagent.ratom :as ra]
             [clojure.core.async :as async]
@@ -21,9 +22,9 @@
   (make-field-subscription [this field-name]
     (when (nil? (get-in subscription [:field :display-value field-name]))
       (set! subscription (assoc-in subscription [:field :value field-name] (ra/cursor a-fields [field-name :value])))
-      (set! subscription (assoc-in subscription [:field :display-value field-name] (ra/make-reaction #(or (get-in @a-fields [field-name :value])
-                                                                                                          (get-in @a-initial-values [field-name])
-                                                                                                          (get-in @a-fields [field-name :default-value])))))
+      (set! subscription (assoc-in subscription [:field :display-value field-name] (ra/make-reaction
+                                                                                               #(form-value/current (get @a-fields field-name)
+                                                                                                                    (get @a-initial-values field-name)))))
       (set! subscription (assoc-in subscription [:field :display-error field-name] (ra/make-reaction #(when (get-in @a-fields [field-name :touched])
                                                                                                         (get-in @a-fields [field-name :error])))))))
   (get-raw-field-value [this field-name]
@@ -61,8 +62,9 @@
     ;; Whatever the caller passed (placeholder included) flows through the merge.
     (merge
       (apply dissoc field-config [:validators :default-value :on-change :value])
-      {:value     (or value
-                      (api/get-field-display-value this field-name))
+      {:value     (if (some? value)
+                    value
+                    (api/get-field-display-value this field-name))
        :on-focus  (or on-focus
                       #(api/touch this field-name))
        :on-change (or on-change
@@ -85,9 +87,8 @@
     (when-not (get-in @a-fields [field-name :touched])
       (swap! a-fields (fn [fields]
                         (-> fields
-                            (assoc-in [field-name :value] (or (get-in fields [field-name :value])
-                                                              (get-in @a-initial-values [field-name])
-                                                              (get-in fields [field-name :default-value])))
+                            (assoc-in [field-name :value] (form-value/current (get fields field-name)
+                                                                              (get @a-initial-values field-name)))
                             (assoc-in [field-name :touched] true)))))
     (api/validate-field this field-name))
   (validate-field [this field-name]

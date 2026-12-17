@@ -7,6 +7,22 @@ released at the same version number.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-17
+
+### Fixed
+
+- **form:** `false` is a value, not a missing one. A field's value fell back from stored to
+  initial to `:default-value` with `or`, so `false` was skipped.
+  - A field whose initial value or `:default-value` is `true` still displayed `true` after it was
+    set to `false`, while `false` was submitted. `get-field-display-value` and the `:value` from
+    `register-field` now give `false`.
+  - A field with the initial value `false` and `:default-value true` displayed **and submitted**
+    `true`. It now keeps `false`.
+  - `:value false` in a `register-field` config was ignored. It now overrides the returned prop.
+
+  `nil` still falls back, as before. Code that stored a starting `true` with
+  `change-field-value` to get round this keeps working, and can use `:initial-values` instead.
+
 ## [0.9.0] - 2026-12-17
 
 ### Changed
@@ -255,7 +271,8 @@ No behaviour change: `internal/parse`, navigation and `url-for` are unchanged.
 - Initial extraction of `reagent-form`, `reagent-http-api` and `reagent-router`
   into a three-module repo.
 
-[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.6.0...v0.7.0

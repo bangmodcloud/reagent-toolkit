@@ -41,14 +41,20 @@ name and `:deps/root` to match its directory under [modules](modules).
 
 ### Add the Claude Code skill
 
-The [toolkit skill](.claude/skills/bmc-reagent-toolkit/SKILL.md) teaches Claude Code these
-libraries. It is one self-contained file. From the root of your app, download it and
-commit it, then repeat this when you upgrade the libraries.
+The [toolkit skill](.claude/skills/bmc-reagent-toolkit) teaches Claude Code these
+libraries. Copy the whole directory, because `SKILL.md` links to the guides in its `ref/`
+folder. It needs nothing else from this repository.
+
+From the root of your app, copy it from your checkout of this repository. This example
+expects the checkout next to your app, so change the path if yours is elsewhere.
 
 ```sh
-curl --create-dirs -o .claude/skills/bmc-reagent-toolkit/SKILL.md \
-  https://raw.githubusercontent.com/bangmodcloud/reagent-toolkit/main/.claude/skills/bmc-reagent-toolkit/SKILL.md
+mkdir -p .claude/skills
+cp -R ../reagent-toolkit/.claude/skills/bmc-reagent-toolkit .claude/skills/
 ```
+
+Commit the copied files with your app. When you upgrade the libraries, update the checkout
+and run the same commands again. They overwrite the files in place.
 
 ## Try a form
 

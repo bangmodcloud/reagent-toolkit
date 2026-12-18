@@ -71,12 +71,14 @@ The pattern decides both what matches and the type in `atom-params` and `match-p
 | `:id` | `[A-Za-z0-9-_.]+` only | String |
 | `[long :id]` | `-?\d{1,19}` | **Number** |
 | `[#"\d+" :id]` | The regex | String |
-| `[#"[^/]+" :id]` | Anything but a slash | Decoded string, except that `%2F` and `%25` stay encoded |
+| `[#"[^/]+" :id]` | Anything but a slash | String, decoded except for the escapes of `% / ? # & = + : ; , @ $` |
 | `[bidi.bidi/uuid :id]` | A UUID | `cljs.core/UUID` |
 
 - A plain `:id` does **not** match a space, `@`, `%` or non-ASCII letters, and the page falls
   through to the default component. For such values use the `[^/]+` form and encode the param in
   `url-for`.
+- A `[^/]+` param arrives only partly decoded: `"ชา & cake"` comes back as `"ชา %26 cake"`. Pass
+  it through `js/decodeURIComponent` once before showing or comparing it.
 - `"42"` and `42` are not equal. Compare and key with one type. If the API returns numeric IDs,
   use `[long :id]`, or convert once where the page reads the param.
 

@@ -89,6 +89,20 @@ Submit an empty name to see the validation message, then enter a name and try ag
 passes. Here `(dispatch nil)` reports success. For a server request, you can
 [dispatch a promise](docs/form.md#send-the-form-to-a-server) instead.
 
+## Real-world example
+
+[Shop Web](example/shop-web) is a small online shop that uses all three libraries
+together for sign-in, a live product catalog, orders, payments and shipment tracking.
+
+| Library | Examples in Shop Web |
+| --- | --- |
+| reagent-form | [Sign-in and registration forms](example/shop-web/src/shop/web/feature/authentication/view_login.cljs) · [Reusable form fields and submission buttons](example/shop-web/src/shop/web/component/form.cljs) |
+| reagent-http-api | [Endpoint definitions](example/shop-web/src/shop/web/api/orders.cljs) · [Form submissions over HTTP](example/shop-web/src/shop/web/common/command.cljs) · [Live order updates with SSE](example/shop-web/src/shop/web/feature/orders/view_detail.cljs) |
+| reagent-router | [Router initialization](example/shop-web/src/shop/web/core.cljs) · [Routes with path parameters](example/shop-web/src/shop/web/feature/orders/routes.cljs) · [Rendering the matched route](example/shop-web/src/shop/web/view.cljs) |
+
+See the [example README](example/shop-web/README.md) for setup and configuration.
+The browser app requires a compatible Shop API backend, which is external to this repository.
+
 ## Design
 
 The modules share a version and release together. Each ships its own sources and

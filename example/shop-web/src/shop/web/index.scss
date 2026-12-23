@@ -1,0 +1,7 @@
+@use "bootstrap/scss/bootstrap" with (
+  $primary: #12664f,
+  $danger: #b3261e,
+  $body-bg: #f7f6f2,
+  $body-color: #1d2a26
+);
+@use "./shop";

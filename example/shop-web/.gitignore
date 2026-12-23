@@ -1,0 +1,13 @@
+node_modules/
+target/
+.shadow-cljs/
+.cpcache/
+.clj-kondo/.cache/
+.lsp/
+resources/public/js/compiled/
+resources/public/css/compiled/
+.nrepl-port
+*.log
+.idea/
+*.iml
+.vscode/

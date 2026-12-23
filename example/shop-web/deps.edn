@@ -1,0 +1,13 @@
+{:paths ["src" "test"]
+ :deps {thheller/shadow-cljs {:mvn/version "3.5.3"}
+        reagent/reagent {:mvn/version "2.0.1"}
+        re-frame/re-frame {:mvn/version "1.4.7"}
+        org.clojure/core.async {:mvn/version "1.9.865"}
+        io.github.bangmodcloud/reagent-form {:mvn/version "0.9.1"}
+        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.9.1"}
+        io.github.bangmodcloud/reagent-router {:mvn/version "0.9.1"}
+        adzerk/env {:mvn/version "0.4.0"}
+        binaryage/devtools {:mvn/version "1.0.7"}
+        re-frisk/re-frisk {:mvn/version "1.7.1"}}
+
+ :mvn/repos {"bangmod" {:url "https://artifactory.bangmod.cloud/artifactory/open-source"}}}

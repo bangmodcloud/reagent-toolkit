@@ -1,0 +1,26 @@
+{:deps true
+ :nrepl {:port 3012}
+ :http {:port 3013}
+ :cache-blockers #{shop.web.config}
+
+ :dev-http {3010 {:root "resources/public"
+                  :push-state/index "index.html"}
+            3011 "target/browser-test"}
+
+ :builds
+ {:app {:target :browser
+        :output-dir "resources/public/js/compiled"
+        :asset-path "/js/compiled"
+        :build-hooks [(shop.web.shadow-sass-hooks/compile-sass
+                       "src/shop/web/index.scss"
+                       "resources/public/css/compiled/index.css")]
+        :modules {:app {:init-fn shop.web.core/init}}
+        :devtools {:preloads [re-frisk.preload]}}
+
+  :node-test {:target :node-test
+              :ns-regexp "-test$"
+              :output-to "target/node-test.js"}
+
+  :browser-test {:target :browser-test
+                 :ns-regexp "-test$"
+                 :test-dir "target/browser-test"}}}

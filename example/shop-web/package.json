@@ -1,0 +1,20 @@
+{
+  "name": "shop-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "shadow-cljs watch app",
+    "build": "shadow-cljs release app",
+    "test": "shadow-cljs compile node-test && node target/node-test.js"
+  },
+  "dependencies": {
+    "bootstrap": "^5.3.3",
+    "jwt-decode": "^4.0.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "sass": "^1.104.1"
+  },
+  "devDependencies": {
+    "shadow-cljs": "3.5.3"
+  }
+}

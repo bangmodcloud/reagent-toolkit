@@ -7,6 +7,29 @@ released at the same version number.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-29
+
+`reagent-form`, `reagent-http-api` and `reagent-router` are unchanged, so upgrading them needs no
+code changes.
+
+### Added
+
+- **datatable:** a new module, `reagent-datatable`, for showing a long list one page at a time.
+  Its only dependency is Reagent. See the [guide](docs/datatable.md).
+  - `create` makes a table over a reaction, a Reagent atom, what `http-api/execute` returns or a
+    plain collection. It derefs to the current page's rows, the page, its size and whether there
+    is a next one. `:row-fetcher` returns the rows from what `:data` holds. The default is
+    `identity`, and what `http-api/execute` returns needs `#(:data %)`.
+  - `serverside-data` and `create-pagination` make one over pages that the server cuts. It sends a
+    request for each change of page, page size or filter, and needs no count of the rows.
+  - `table-rows` renders the rows in markup you write, and gives them their React keys.
+  - `pagination` renders Previous, the numbers of the first page and of those around the current
+    one, and Next.
+  - `:total-fetcher` is an option of `create` for the number of records. With it the table also
+    derefs to `:total` and `:page-count`, and `pagination` has a button for the last page. Without
+    it nothing is counted.
+  - `set-page!` and `set-page-size!`.
+
 ## [0.9.1] - 2026-12-17
 
 ### Fixed
@@ -271,7 +294,8 @@ No behaviour change: `internal/parse`, navigation and `url-for` are unchanged.
 - Initial extraction of `reagent-form`, `reagent-http-api` and `reagent-router`
   into a three-module repo.
 
-[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.7.0...v0.8.0

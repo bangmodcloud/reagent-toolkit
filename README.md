@@ -1,6 +1,7 @@
 # reagent-toolkit
 
-Build forms, fetch data and route between pages in [Reagent](https://reagent-project.github.io/).
+Build forms, fetch data, route between pages and page through tables in
+[Reagent](https://reagent-project.github.io/).
 Each feature ships as a separate ClojureScript library, so you can start with just one.
 
 | I want to… | Library | Start here |
@@ -8,16 +9,18 @@ Each feature ships as a separate ClojureScript library, so you can start with ju
 | Validate inputs, submit a form or edit a list of rows | [reagent-form](docs/form.md) | [Build a form](docs/form.md#quick-start) · [Add and remove rows](docs/form.md#add-and-remove-rows) |
 | Fetch JSON, send a command or display live updates | [reagent-http-api](docs/http-api.md) | [Make a request](docs/http-api.md#quick-start) · [Follow a stream](docs/http-api.md#show-live-updates) |
 | Show a page for a URL and support browser history | [reagent-router](docs/router.md) | [Start the router](docs/router.md#quick-start) · [Test a URL](docs/router.md#test-a-route-table) |
+| Show a long list one page at a time | [reagent-datatable](docs/datatable.md) | [Build a table](docs/datatable.md#quick-start) · [Filter it](docs/datatable.md#filter-with-a-form) · [Load pages from the server](docs/datatable.md#load-pages-from-the-server) |
 
 ## Installation
 
 In a ClojureScript app with React and React DOM available, add the entries you need
-to the `:deps` map in `deps.edn`. All three libraries are available on Clojars.
+to the `:deps` map in `deps.edn`. All four libraries are available on Clojars.
 
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.9.1"}
-        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.9.1"}
-        io.github.bangmodcloud/reagent-router   {:mvn/version "0.9.1"}}}
+{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.10.0"}
+        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.10.0"}
+        io.github.bangmodcloud/reagent-router    {:mvn/version "0.10.0"}
+        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.0"}}}
 ```
 
 **Upgrading from 0.8.0?** HTTP request reactions now start empty and each SSE
@@ -37,7 +40,8 @@ dependency. This example pins the router to v0.9.0.
 ```
 
 All modules share the same `:git/url`. For another library, change both the dependency
-name and `:deps/root` to match its directory under [modules](modules).
+name and `:deps/root` to match its directory under [modules](modules). `reagent-datatable`
+is there from v0.10.0 on.
 
 ### Add the Claude Code skill
 
@@ -91,8 +95,8 @@ passes. Here `(dispatch nil)` reports success. For a server request, you can
 
 ## Real-world example
 
-[Shop Web](example/shop-web) is a small online shop that uses all three libraries
-together for sign-in, a live product catalog, orders, payments and shipment tracking.
+[Shop Web](example/shop-web) is a small online shop that uses the form, HTTP and router
+libraries together for sign-in, a live product catalog, orders, payments and shipment tracking.
 
 | Library | Examples in Shop Web |
 | --- | --- |
@@ -106,7 +110,7 @@ The browser app requires a compatible Shop API backend, which is external to thi
 ## Design
 
 The modules share a version and release together. Each ships its own sources and
-dependency list, and none depends on the other two. The form library works with
+dependency list, and none depends on another. The form and datatable libraries work with
 Reagent alone. The HTTP client can mirror results into [re-frame](https://day8.github.io/re-frame/),
 and the router publishes route state there when it starts.
 
@@ -127,7 +131,7 @@ clojure -T:build jar-all
 ```
 
 The Node tests exercise the logic that runs without a browser. `lib-check` also
-compiles the browser-facing namespaces and a form macro example. It resolves React
+compiles the browser-facing namespaces and an example of each macro. It resolves React
 to globals, so these checks need no npm install. The jars land in `target/`.
 
 ### Build and release
@@ -137,7 +141,7 @@ to globals, so these checks need no npm install. The jars land in `target/`.
 - `clojure -T:build clean` removes `target/`. See [build.clj](build.clj) for all tasks.
 - To release, update the [changelog](CHANGELOG.md) and dependency examples, then tag
   the release commit `vX.Y.Z` and push the tag. The [release workflow](.github/workflows/release.yml)
-  runs the checks and publishes all three modules with `deploy-all`. It sets
+  runs the checks and publishes every module with `deploy-all`. It sets
   `RELEASE_VERSION` from the tag and reads `CLOJARS_USERNAME` and `CLOJARS_PASSWORD`
   (a [deploy token](https://github.com/clojars/clojars-web/wiki/Deploy-Tokens)) from GitHub secrets.
 

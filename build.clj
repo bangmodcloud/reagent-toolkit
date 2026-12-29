@@ -2,8 +2,8 @@
   "Build + release for every module in this repo.
 
    All modules share one version (see `unified versioning` in the README): a release
-   publishes reagent-form, reagent-http-api and reagent-router at the same number, so
-   there is never a compatibility matrix to remember.
+   publishes reagent-form, reagent-http-api, reagent-router and reagent-datatable at the
+   same number, so there is never a compatibility matrix to remember.
 
      clj -T:build jar-all
      clj -T:build install-all
@@ -24,7 +24,9 @@
    {:id "reagent-http-api"
     :description "Declarative HTTP/SSE API client for ClojureScript, with re-frame integration."}
    {:id "reagent-router"
-    :description "bidi + pushy routing for Reagent/re-frame single-page apps."}])
+    :description "bidi + pushy routing for Reagent/re-frame single-page apps."}
+   {:id "reagent-datatable"
+    :description "Pagination for Reagent tables whose markup you write yourself, over a loaded list or pages from a server."}])
 
 (defn- module-by-id [id]
   (or (some #(when (= id (:id %)) %) modules)

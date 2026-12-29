@@ -1,18 +1,19 @@
 ---
 name: bmc-reagent-toolkit
-description: Implement, review, debug or migrate ClojureScript using bangmod.form, bangmod.http-api or bangmod.router from reagent-toolkit. Use for field validation, form submissions, HTTP and SSE lifecycles, login sessions, or bidi and pushy routes in apps using these libraries.
+description: Implement, review, debug or migrate ClojureScript using bangmod.form, bangmod.http-api, bangmod.router or bangmod.datatable from reagent-toolkit. Use for field validation, form submissions, HTTP and SSE lifecycles, login sessions, bidi and pushy routes, or paginated tables in apps using these libraries.
 ---
 
 # reagent-toolkit for Reagent apps
 
-Target **0.9.1**. Check the project's dependency version, namespace aliases and existing
+Target **0.10.0**. Check the project's dependency version, namespace aliases and existing
 registrations first. Preserve the app's endpoint names, payloads, route keys and auth
 conventions. Use only the modules the task needs.
 
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.9.1"}
-        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.9.1"}
-        io.github.bangmodcloud/reagent-router   {:mvn/version "0.9.1"}}}
+{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.10.0"}
+        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.10.0"}
+        io.github.bangmodcloud/reagent-router    {:mvn/version "0.10.0"}
+        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.0"}}}
 ```
 
 Reagent 2, re-frame and core.async arrive transitively. The app supplies npm `react` and
@@ -23,6 +24,7 @@ Reagent 2, re-frame and core.async arrive transitively. The app supplies npm `re
 | `http` | `bangmod.http-api.core` |
 | `form`, `fields` | `bangmod.form.core`, `bangmod.form.api` |
 | `router`, `views` | `bangmod.router.core`, `bangmod.router.views` |
+| `dtable` | `bangmod.datatable.core` |
 | `r`, `dom` | `reagent.core`, `reagent.dom.client` |
 | `a`, `str` | `clojure.core.async`, `clojure.string` |
 
@@ -35,6 +37,7 @@ These files ship with this skill. Read the matching one before writing code.
 | Declare an endpoint, show HTTP or SSE data, send a command, auth hooks, 401 | [ref/http-api.md](ref/http-api.md) |
 | Inputs, validation, custom controls, submission, nested fields and rows | [ref/form.md](ref/form.md) |
 | Route tables, typed params, links, navigation, route tests | [ref/router.md](ref/router.md) |
+| Paginated tables, filtering them, pages from the server, another pagination component | [ref/datatable.md](ref/datatable.md) |
 | Login session, app startup, Node tests, clj-kondo, upgrading an older app | [ref/integration.md](ref/integration.md) |
 
 If the project uses another version, read
@@ -52,11 +55,14 @@ Each jar contains it, under `~/.m2/repository/io/github/bangmodcloud/<artifact>/
 | Submit a form, or run a command from a button | `(form/create-form-submission f [_ values dispatch] …)` | Pass it as the form's `:on-submit`. |
 | Link to a page | `(router/url-for handler :id 42)` | `:href`, or `router/navigate!` from a handler. |
 | Resolve a URL in a test | `(router/match-path path)` | Register tables first. |
+| Page through a loaded list | `(dtable/create {:data users :row-fetcher #(:data %)})` with what `execute` returned. Leave out `:row-fetcher` if `:data` holds the rows themselves. | `(dtable/table-rows table [row] …)` in `:tbody`, then `[dtable/pagination table]`. |
+| Let the server send one page at a time | `(dtable/serverside-data (http/execute api ep {:params …}))` | `(dtable/create {:data users :row-fetcher #(:data %) :pagination pagination})`, then the same. |
 
 ## Rules
 
-1. Call `execute`, `create-form` and `create-form-submission` in `r/with-let` bindings.
-   In the render body they run again on every render.
+1. Call `execute`, `create-form`, `create-form-submission` and dtable's `create`,
+   `create-pagination` and `serverside-data` in `r/with-let` bindings. In the render body they
+   run again on every render. Close an SSE stream in the `finally` of its `with-let`.
 2. Render from what `execute` returned: `(:data @x)`. Never copy it into another atom or
    app-db, and never fill one from `:on-message`.
 3. Loading means `(nil? @x)` for HTTP and `(zero? (:message-count @x))` for SSE. An SSE
@@ -227,4 +233,6 @@ instead of this `init!`.
 - HTTP reads: switch IDs before the first answer arrives, then a failed refresh.
 - Streams: first frame, reconnect, 401, and the connection closing on unmount.
 - Routes: round-trip `url-for` through `match-path`, and reload a deep link.
+- Tables: filter while on the last page and clear it again, nil data, and a failed request.
+- Server pages: count the requests on mount and per change, then a failed page and Previous.
 - Compile and test with the consuming project's own build.

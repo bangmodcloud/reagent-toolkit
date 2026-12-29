@@ -1,6 +1,6 @@
 # HTTP and SSE reference
 
-`bangmod.http-api.core` as `http`, version 0.9.1. Examples use the `:projects` endpoints,
+`bangmod.http-api.core` as `http`, version 0.10.0. Examples use the `:projects` endpoints,
 `request` and `outcome` from [SKILL.md](../SKILL.md#canonical-code).
 
 - [API](#api)

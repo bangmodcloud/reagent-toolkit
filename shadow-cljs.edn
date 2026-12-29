@@ -1,6 +1,6 @@
 ;; :test — only namespaces free of browser globals live here: `pushy`, `cljs-ajax` and
 ;; `reagent` all touch `js/window` / `js/XMLHttpRequest` at load time, which is why the
-;; testable halves are split out (`retry.cljc`, `sse.cljc`, `table.cljc`).
+;; testable halves are split out (`retry.cljc`, `sse.cljc`, `table.cljc`, `page.cljc`).
 ;;
 ;; :lib-check — compiles EVERY public namespace (react resolved to a global, so no npm
 ;; install needed). It exists because :test alone never compiles the reagent-dependent
@@ -19,8 +19,11 @@
                                            bangmod.http-api.core
                                            bangmod.router.core
                                            bangmod.router.views
-                                           ;; proves the create-form-submission macro compiles
-                                           bangmod.form.core-macro-check]}}
+                                           bangmod.datatable.core
+                                           ;; prove the create-form-submission, table-rows and
+                                           ;; serverside-data macros compile
+                                           bangmod.form.core-macro-check
+                                           bangmod.datatable.core-macro-check]}}
               :js-options {:resolve {"react"            {:target :global :global "React"}
                                      "react-dom"        {:target :global :global "ReactDOM"}
                                      "react-dom/client" {:target :global :global "ReactDOMClient"}

@@ -7,6 +7,20 @@ released at the same version number.
 
 ## [Unreleased]
 
+### Added
+
+- **datatable:** a new module, `reagent-datatable`, for showing a long list one page at a time.
+  Its only dependency is Reagent. See the [guide](docs/datatable.md).
+  - `create` makes a table over a reaction, a Reagent atom, what `http-api/execute` returns or a
+    plain collection. It derefs to the current page's rows, the page, its size and whether there
+    is a next one. `:row-fetcher` returns the rows from what `:data` holds. The default is
+    `identity`, and what `http-api/execute` returns needs `#(:data %)`.
+  - `serverside-data` and `create-pagination` make one over pages that the server cuts. It sends a
+    request for each change of page, page size or filter, and needs no count of the rows.
+  - `table-rows` renders the rows in markup you write, and gives them their React keys.
+  - `pagination` renders Previous, the page number and Next.
+  - `set-page!` and `set-page-size!`.
+
 ## [0.9.1] - 2026-12-17
 
 ### Fixed

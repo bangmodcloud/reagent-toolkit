@@ -205,7 +205,7 @@ Add other pages that need no session to `public-route?`.
 
 ## Test under Node
 
-A `:node-test` build needs npm `react` for all three modules. `bangmod.http-api.core`, and so
+A `:node-test` build needs npm `react` for every module. `bangmod.http-api.core`, and so
 every view that requires it, also fails to load with "Cannot find module 'xmlhttprequest'"
 until you run `npm install --save-dev xmlhttprequest`.
 

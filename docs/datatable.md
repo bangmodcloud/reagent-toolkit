@@ -4,7 +4,7 @@ Show a long list one page at a time. You write the `[:table …]` markup yoursel
 `reagent-datatable` gives you the rows of the current page and the buttons to move
 between pages. Load the whole list at once, or let your server send it page by page.
 
-[Install `io.github.bangmodcloud/reagent-datatable`](../README.md#install-reagent-datatable) ·
+[Install `io.github.bangmodcloud/reagent-datatable`](../README.md#installation) ·
 [Filter](#filter-with-a-form) · [Loading and errors](#loading-errors-and-empty-lists) ·
 [Pages from the server](#load-pages-from-the-server) ·
 [Number of records](#show-the-number-of-records) ·

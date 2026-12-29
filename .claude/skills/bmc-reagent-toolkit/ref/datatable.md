@@ -1,8 +1,8 @@
 # Datatable reference
 
-`bangmod.datatable.core` as `dtable`. Pagination over rows you render yourself, for a loaded list
-or pages from the server, and a pagination component. **Not in 0.9.1**: see [install](#install).
-Examples use the aliases from [SKILL.md](../SKILL.md).
+`bangmod.datatable.core` as `dtable`, version 0.10.0. Pagination over rows you render yourself, for a
+loaded list or pages from the server, and a pagination component. Examples use the aliases from
+[SKILL.md](../SKILL.md).
 
 - [Install](#install)
 - [API](#api)
@@ -20,19 +20,11 @@ Examples use the aliases from [SKILL.md](../SKILL.md).
 
 ## Install
 
-`io.github.bangmodcloud/reagent-datatable` ships with the release after 0.9.1. There is no Maven
-version to depend on before that, so do not guess one. Check Clojars or the changelog first.
-Until then use a checkout of the toolkit repository, next to the app here:
-
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-datatable
-        {:local/root "../reagent-toolkit/modules/reagent-datatable"}}}
+{:deps {io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.0"}}}
 ```
 
-Where no checkout exists, such as CI, use a Git dependency with `:git/url`,
-`:deps/root "modules/reagent-datatable"` and the full `:git/sha` of a commit that contains that
-directory. No tag up to v0.9.1 does. It needs Reagent only and works beside the other modules
-at 0.9.1.
+Added in 0.10.0. It needs Reagent only and works without the other modules.
 
 ## API
 

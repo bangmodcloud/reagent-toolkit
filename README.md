@@ -14,32 +14,17 @@ Each feature ships as a separate ClojureScript library, so you can start with ju
 ## Installation
 
 In a ClojureScript app with React and React DOM available, add the entries you need
-to the `:deps` map in `deps.edn`. These libraries are available on Clojars.
+to the `:deps` map in `deps.edn`. All four libraries are available on Clojars.
 
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-form     {:mvn/version "0.9.1"}
-        io.github.bangmodcloud/reagent-http-api {:mvn/version "0.9.1"}
-        io.github.bangmodcloud/reagent-router   {:mvn/version "0.9.1"}}}
+{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.10.0"}
+        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.10.0"}
+        io.github.bangmodcloud/reagent-router    {:mvn/version "0.10.0"}
+        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.0"}}}
 ```
 
 **Upgrading from 0.8.0?** HTTP request reactions now start empty and each SSE
 stream has its own state. See the [migration notes](CHANGELOG.md#090---2026-12-17).
-
-### Install reagent-datatable
-
-`reagent-datatable` is new and not on Clojars yet. It ships with the next release. Until
-then, use it from a checkout of this repository. This example expects the checkout next to
-your app, so change the path if yours is elsewhere.
-
-```clojure
-{:deps {io.github.bangmodcloud/reagent-datatable
-        {:local/root "../reagent-toolkit/modules/reagent-datatable"}}}
-```
-
-It works together with version 0.9.1 of the other libraries. On a machine without the
-checkout, such as a build server, [install from Git](#install-from-git) instead. No tag has
-the module yet, so leave out `:git/tag` and set `:git/sha` to the full SHA of a commit
-that contains `modules/reagent-datatable`.
 
 ### Install from Git
 
@@ -55,7 +40,8 @@ dependency. This example pins the router to v0.9.0.
 ```
 
 All modules share the same `:git/url`. For another library, change both the dependency
-name and `:deps/root` to match its directory under [modules](modules).
+name and `:deps/root` to match its directory under [modules](modules). `reagent-datatable`
+is there from v0.10.0 on.
 
 ### Add the Claude Code skill
 

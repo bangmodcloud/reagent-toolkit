@@ -12,6 +12,7 @@ Examples use the aliases from [SKILL.md](../SKILL.md).
 - [Page state](#page-state)
 - [Pagination component](#pagination-component)
 - [Pages from the server](#pages-from-the-server)
+- [Number of records](#number-of-records)
 - [Another pagination component](#another-pagination-component)
 - [Filter](#filter)
 - [Loading, error and empty](#loading-error-and-empty)
@@ -37,8 +38,9 @@ at 0.9.1.
 
 **Pages are 0-based in every call and option.** Only the buttons show them 1-based.
 
-**There is no total and no page count, on purpose.** Servers should not have to count rows. There is
-no sorting either, and no column definitions, column filters or row selection. Do not invent
+**There is no total and no page count by default**, so that servers do not have to count rows. Add
+`:total-fetcher` only when the number is asked for, see [Number of records](#number-of-records).
+There is no sorting, and no column definitions, column filters or row selection. Do not invent
 options for any of them.
 
 `(dtable/create {:data d})` returns a table. nil for an optional key gives its default.
@@ -47,6 +49,7 @@ options for any of them.
 | --- | --- | --- | --- |
 | `:data` | Yes | | The rows or a reference to them, see [Data](#data), or what `serverside-data` returned. nil is an empty table. |
 | `:row-fetcher` | No | `identity` | Any function of what `:data` holds, dereferenced, that returns the rows. **A response needs `#(:data %)`**, see [Data](#data). |
+| `:total-fetcher` | No | | Function of the same value that returns the number of records, an integer from 0, or nil when not known. See [Number of records](#number-of-records). |
 | `:pagination` | With `serverside-data` | | What `create-pagination` returned. Optional for a loaded list. |
 | `:page-size` | No | `10` | Positive integer. Throws together with `:pagination`, which has its own. |
 | `:row-key` | No | `:id` | Function of a row returning its React key, unique in the data. If nil, the key is made from the index. |
@@ -58,7 +61,8 @@ options for any of them.
 | `:rows` | Vector of the current page's rows. While a server page loads, the previous rows |
 | `:page` | Current page, 0-based. While a server page loads, the one being loaded |
 | `:page-size` | Rows per page |
-| `:has-next?` | Whether there is a next page. From a server: the page came back full. False while one loads |
+| `:has-next?` | Whether there is a next page. From a server without a known total: the page came back full. False while one loads |
+| `:total`, `:page-count` | Only there while the total is known, which takes a `:total-fetcher` |
 
 `(dtable/create-pagination {:page 0 :page-size 10})` returns a pagination, which derefs to exactly
 that map as it is now. nil gives the default, anything else that does not fit throws.
@@ -85,9 +89,10 @@ out.
 | `[row]` or `[row index]` | Yes | | `row` may destructure. `index` is 0-based over the whole list, not the page. Anything else fails to compile. |
 | body | Yes | | Hiccup for one row |
 
-`[dtable/pagination table options]` renders Previous, the page number and Next, or nothing when there
-is only one page. `options` is an optional map. Leave a key out to get its default, as nil does not
-give it.
+`[dtable/pagination table options]` renders Previous, page numbers and Next, or nothing when there
+is only one page. The numbers are the first page, three before the current one, the current one and
+the next: `1 … 7 8 9 [10] 11`. Only a known total adds the last page. `options` is an optional map.
+Leave a key out to get its default, as nil does not give it.
 
 | Option | Required | Default | What it takes |
 | --- | --- | --- | --- |
@@ -229,7 +234,7 @@ returns a JSON array:
 - While a page loads, the previous rows and their `index` stay.
 - A failed page has no rows, and Previous still works. **Keep the pagination and the filter inputs
   outside the `cond`.**
-- If the last page is exactly full, Next leads to an empty page.
+- If the last page is exactly full, Next leads to an empty page, unless there is a `:total-fetcher`.
 - Retry by calling `execute` with the same arguments in a handler. `@users` follows it.
 - If the body wraps the rows, have the `:row-fetcher` go one key deeper. Do **not** put a reaction
   around `users`: the table would page through the one page it holds.
@@ -244,18 +249,49 @@ returns a JSON array:
   reaction follows later requests to its endpoint. The same `:uri` may be declared twice.
 - **Never an SSE endpoint.** Each change would open another stream.
 
+## Number of records
+
+Off by default. `:total-fetcher` receives the same value as `:row-fetcher` and returns the number.
+It adds `:total` and `:page-count` to `@table`, and to `dtable/pagination` the last page and a "…"
+that jumps forward: `1 … 8 9 [10] 11 12 … 20`.
+The library does not print the total: write `(when-let [total (:total @table)] [:p total " users"])`.
+
+| `:data` | `:total-fetcher` |
+| --- | --- |
+| A loaded response | `#(count (:data %))` |
+| The rows themselves, such as a filter reaction | `count` |
+| Pages from the server | The number in the response, never a `count` of its rows, which are one page |
+
+Spring Data sends `{"content": […], "page": {"size", "number", "totalElements", "totalPages"}}` for
+a `PagedModel`, and reads the parameters `page` and `size`:
+`{:params {:page (:page @pagination) :size (:page-size @pagination)}}`.
+
+```clojure
+(dtable/create {:data          users
+                :row-fetcher   #(get-in % [:data :content])
+                :total-fetcher #(get-in % [:data :page :totalElements])
+                :pagination    pagination})
+```
+
+- The server has to run a count for every request. Leave the option out when speed matters more.
+- A nil value or a nil total is not known, and both keys are missing. An empty list counts as 0.
+- Anything but nil or an integer from 0 throws in the render that reads the table.
+- The pages of a loaded list are counted from its rows, whatever `:total` says.
+- With server pages, Next stops at the last page, also when it is exactly full. While a page loads,
+  the last known total stays and the buttons work. Past the end, Previous goes to the last page.
+- A failed page has no total, and so no button for the last page until another page arrives.
+
 ## Another pagination component
 
 Any component works: give it `:page` from `@table` and call `set-page!` with the page it reports.
-One that needs a page count needs a total. Count a loaded list. With pages from the server the
-server would have to count, so prefer `dtable/pagination` there. With react-paginate, after
+One that needs a page count needs a `:total-fetcher`, see
+[Number of records](#number-of-records). With react-paginate, after
 `npm install react-paginate` and `["react-paginate$default" :as ReactPaginate]` in the `:require`:
 
 ```clojure
-(defn page-buttons [table total]
-  (let [{:keys [page page-size]} @table
-        page-count (js/Math.ceil (/ total page-size))]
-    (when (< 1 page-count)
+(defn page-buttons [table]
+  (let [{:keys [page page-count]} @table]
+    (when (and page-count (< 1 page-count))
       [:> ReactPaginate
        {:page-count page-count
         :force-page page
@@ -269,11 +305,10 @@ server would have to count, so prefer `dtable/pagination` there. With react-pagi
         :active-class-name    "active"    :disabled-class-name      "disabled"}])))
 ```
 
-- Render `[page-buttons table (count (:data @users))]`, or count the filtered rows.
 - Without `$default`, React reports an invalid element type.
 - `:force-page` keeps the buttons in step when a filter or `set-page!` changes the page.
 - Keep the `when`. react-paginate warns if `:force-page` is past the last page, which page 0 is
-  when there are no rows.
+  when there are no rows. With server pages pass `(min page (dec page-count))`.
 - It is 0-based like the table. A 1-based component needs `(inc page)` in and `(dec n)` out.
 
 ## Filter
@@ -333,7 +368,8 @@ For an SSE handle, loading is `(zero? (:message-count @stream))`.
 | Connections stay open after leaving the page | An SSE stream is not closed. End its `with-let` with `(finally (http/unsubscribe! stream))`. |
 | The table stays empty after data arrives | `{:data @users}`. Pass `users`. |
 | "the rows must be a collection" | A response without a `:row-fetcher`. Add `#(:data %)`, or `#(:orders (:data %))` when the body wraps the rows. |
-| Next is missing although the server has more | The `:row-fetcher` drops rows of the page. Filter on the server. |
+| Next is missing although the server has more | The `:row-fetcher` drops rows of the page. Filter on the server. Or the `:total-fetcher` counts the rows of the page. |
+| "the total must be an integer from 0" | The `:total-fetcher` returned the rows or a string. Use `count`, or the number the server sent. |
 | "expected a table from dtable/create" | The data was passed instead of the table. |
 | "expected a page size that is a positive integer" | A string from a `:select`. Parse it. |
 | The wrong page is active | A 1-based page number was used. |

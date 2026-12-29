@@ -7,6 +7,7 @@ between pages. Load the whole list at once, or let your server send it page by p
 [Install `io.github.bangmodcloud/reagent-datatable`](../README.md#install-reagent-datatable) ·
 [Filter](#filter-with-a-form) · [Loading and errors](#loading-errors-and-empty-lists) ·
 [Pages from the server](#load-pages-from-the-server) ·
+[Number of records](#show-the-number-of-records) ·
 [Another pagination component](#use-another-pagination-component) ·
 [API reference](#api-reference)
 
@@ -207,15 +208,25 @@ API. Only the page buttons show them from 1.
 
 ### Page buttons
 
-`[dtable/pagination table]` shows Previous, the number of the current page, and Next. It
-renders nothing when there is only one page. The buttons have type `button`, so they are
+`[dtable/pagination table]` shows Previous, page numbers, and Next. On page 10 it looks like
+this:
+
+```text
+Previous   1   …   7   8   9  [10]  11   Next
+```
+
+Here 11 and Next do the same thing, and neither is available on the last page. A "…" stands
+for two or more pages, and clicking it goes back five.
+
+With only one page the component renders nothing. The buttons have type `button`, so they are
 safe inside a form.
 
 Pass [options](#pagination) as a second argument to change the labels or the class, as in
 `[dtable/pagination table {:class "pagination-sm"}]`.
 
-There is no total and no button for each page. Both need the number of rows, and counting
-them is often the slowest part of a paged query.
+There is no button for the last page unless the table knows the
+[number of records](#show-the-number-of-records). Counting them is often the slowest part of
+a paged query.
 
 ## Load pages from the server
 
@@ -280,7 +291,8 @@ reads them, and `create` takes both.
   page, the size or the filter changes. A new filter starts again on the first page.
 - **While a page loads,** the previous rows stay, and `@users` has `:loading? true`.
 - **The last page.** Next is available when a page came back full. If the last page is
-  exactly full, Next leads to an empty page, and Previous leads back.
+  exactly full, Next leads to an empty page, and Previous leads back. That does not happen
+  when the table knows the [number of records](#show-the-number-of-records).
 - **When a page fails,** the table has no rows and Previous still works. So keep the page
   buttons and the filter outside the `cond`.
 
@@ -320,11 +332,107 @@ whether there is a next page, so filtering here would hide Next. Let the server 
 - **A live stream.** Every change would open another one. Use `serverside-data` for
   requests only.
 
+## Show the number of records
+
+A table counts nothing unless you ask it to, so it cannot say which page is the last. Pass
+`:total-fetcher`, a function that receives the same value as `:row-fetcher` and returns the
+number of records. That adds a button for the last page, a "…" that jumps forward, and
+`:total` in `@table`. Add this to `example.users`.
+
+```clojure
+(defn counted-users []
+  (r/with-let [users (http/execute :users :all)
+               table (dtable/create {:data          users
+                                     :row-fetcher   #(:data %)
+                                     :total-fetcher #(count (:data %))})]
+    [:<>
+     (when-let [total (:total @table)]
+       [:p total " users"])
+     [:table.table
+      [:thead [:tr [:th "Name"] [:th "Age"]]]
+      [:tbody
+       (dtable/table-rows table [user]
+         [:tr [:td (:name user)] [:td (:age user)]])]]
+     [dtable/pagination table]]))
+```
+
+`@table` now also has `:page-count`. The library does not print the total, so the words
+around it are yours. On page 10 of 20 the pagination looks like this:
+
+```text
+Previous   1   …   8   9  [10]  11  12   …   20   Next
+```
+
+Each "…" jumps five pages.
+
+When `:data` holds the rows themselves, as in the [filter example](#filter-with-a-form),
+`count` is all you need.
+
+```clojure
+(dtable/create {:data matches :total-fetcher count})
+```
+
+While the value is `nil`, the total is not known and `@table` has neither key. An empty list
+counts as 0, also when it is empty because the request failed. To tell those apart,
+[read the request](#loading-errors-and-empty-lists).
+
+### Count pages from the server
+
+The server has to send the number, because the rows in its answer are only one page. This is
+the JSON that Spring Data sends for a [`PagedModel`](https://docs.spring.io/spring-data/commons/reference/repositories/core-extensions.html):
+
+```json
+{
+  "content": [{"id": 1, "name": "Ada", "email": "ada@example.com"}],
+  "page": {"size": 10, "number": 0, "totalElements": 45, "totalPages": 5}
+}
+```
+
+Spring reads the page from the parameters `page` and `size`. Add this to
+`example.server-users`.
+
+```clojure
+(http/defapi :people {:base-url "/api"}
+  {:page {:method :get :uri "/people"}})
+
+(defn people []
+  (r/with-let [pagination (dtable/create-pagination {:page 0 :page-size 10})
+               people     (dtable/serverside-data
+                            (http/execute :people :page
+                                          {:params {:page (:page @pagination)
+                                                    :size (:page-size @pagination)}}))
+               table      (dtable/create
+                            {:data          people
+                             :row-fetcher   #(get-in % [:data :content])
+                             :total-fetcher #(get-in % [:data :page :totalElements])
+                             :pagination    pagination})]
+    [:<>
+     (when-let [total (:total @table)]
+       [:p total " people"])
+     [:table.table
+      [:thead [:tr [:th "Name"] [:th "Email"]]]
+      [:tbody
+       (dtable/table-rows table [{:keys [name email]}]
+         [:tr [:td name] [:td email]])]]
+     [dtable/pagination table]]))
+```
+
+If your server sends another shape, change the two functions.
+
+- **Cost.** The server has to run a count for every request. Leave `:total-fetcher` out when
+  speed matters more than the number.
+- **The last page.** Next stops there, also when that page is exactly full.
+- **While a page loads,** the last known total stays and the page buttons keep working.
+- **Past the end,** for example after records were deleted, the page is empty. Previous goes
+  to the last page that exists.
+- **When a page fails,** the total is not known. There is no button for the last page until
+  another page arrives.
+
 ## Use another pagination component
 
 `(:page @table)` is the current page, and `set-page!` takes the page the user picks, so you
-can use any other component. Most of them also need the number of pages. With a loaded
-list, count the list. With pages from the server, the server would have to count.
+can use any other component. Most of them also need the number of pages. `@table` has it as
+`:page-count` when you pass a [`:total-fetcher`](#show-the-number-of-records).
 
 This example uses [react-paginate](https://github.com/AdeleD/react-paginate) and the
 endpoint from the quick start.
@@ -341,10 +449,9 @@ npm install react-paginate
             [example.users]
             [reagent.core :as r]))
 
-(defn page-buttons [table total]
-  (let [{:keys [page page-size]} @table
-        page-count (js/Math.ceil (/ total page-size))]
-    (when (< 1 page-count)
+(defn page-buttons [table]
+  (let [{:keys [page page-count]} @table]
+    (when (and page-count (< 1 page-count))
       [:> ReactPaginate
        {:page-count               page-count
         :force-page               page
@@ -366,22 +473,23 @@ npm install react-paginate
 
 (defn paginated-users []
   (r/with-let [users (http/execute :users :all)
-               table (dtable/create {:data users :row-fetcher #(:data %)})]
+               table (dtable/create {:data          users
+                                     :row-fetcher   #(:data %)
+                                     :total-fetcher #(count (:data %))})]
     [:<>
      [:table.table
       [:thead [:tr [:th "Name"] [:th "Age"]]]
       [:tbody
        (dtable/table-rows table [user]
          [:tr [:td (:name user)] [:td (:age user)]])]]
-     [page-buttons table (count (:data @users))]]))
+     [page-buttons table]]))
 ```
 
-- With a [filter](#filter-with-a-form), count the rows that match, as in
-  `[page-buttons table (count @matches)]`.
 - Keep the `$default` in the `:require`. Without it React reports an invalid element type.
 - `:force-page` keeps the buttons in step when a filter or `set-page!` changes the page.
 - Keep the `when`. react-paginate warns when `:force-page` is past the last page, and with
-  no rows even page 0 is.
+  no rows even page 0 is. A page from the server can be past the end too, so pass
+  `(min page (dec page-count))` there.
 - The class names are the ones Bootstrap 5 styles.
 
 react-paginate counts pages from 0, as the table does, so nothing needs converting. A
@@ -399,11 +507,12 @@ Everything is in `bangmod.datatable.core`.
 | --- | --- | --- | --- |
 | `:data` | Yes | | The rows, or [something that holds them](#what-can-be-the-data). With `nil` the table is empty. |
 | `:row-fetcher` | No | `identity` | Any function of what `:data` holds that [returns the rows](#pick-the-rows-with-row-fetcher). What `http/execute` and `serverside-data` return needs `#(:data %)`. |
+| `:total-fetcher` | No | | A function of what `:data` holds that returns the [number of records](#show-the-number-of-records), an integer from 0, or `nil` when it is not known. Without it there is no total and no page count. |
 | `:pagination` | With `serverside-data` | | What `create-pagination` returned. A loaded list works without it. |
 | `:page-size` | No | `10` | Rows per page, a positive integer. Anything else throws, and so does giving it together with `:pagination`, which has its own. |
 | `:row-key` | No | `:id` | A function of a row that returns its React key, different for every row. If it returns `nil`, the key is made from the row's index. |
 
-`nil` for an option that is not required gives the default.
+`nil` for an option that is not required is the same as leaving it out.
 
 ### `@table`
 
@@ -414,7 +523,9 @@ Dereference a table to read it. A component that does so updates when any of the
 | `:rows` | A vector of the rows on the current page. While a page loads from the server, the rows that were there before. |
 | `:page` | The current page, counted from 0. While a page loads from the server, the page being loaded. |
 | `:page-size` | The rows per page. |
-| `:has-next?` | Whether there is a next page. With pages from the server, `true` when the page came back full and `false` while one loads. |
+| `:has-next?` | Whether there is a next page. With pages from the server and no known total, `true` when the page came back full and `false` while one loads. |
+| `:total` | The number of records. Only there while it is known, which takes a [`:total-fetcher`](#show-the-number-of-records). |
+| `:page-count` | The number of pages, 0 when there are no rows. Only there together with `:total`. For a loaded list it is counted from the rows, so every page exists. |
 
 ### `create-pagination`
 
@@ -460,8 +571,10 @@ If clj-kondo reports unresolved symbols in `table-rows`, add this to `.clj-kondo
 
 ### `pagination`
 
-`[dtable/pagination table {:class "pagination-sm"}]` renders the page buttons. The table
-comes first. The options go in a map after it, which you can leave out.
+`[dtable/pagination table {:class "pagination-sm"}]` renders the
+[page buttons](#page-buttons), with one for the last page when the table knows the
+[number of records](#show-the-number-of-records). The table comes first. The options go in a
+map after it, which you can leave out.
 
 | Option | Required | Default | What it takes |
 | --- | --- | --- | --- |
@@ -488,6 +601,6 @@ Any other `n` throws, including `nil` and a number in a string.
 
 ### Not included
 
-The number of rows or pages, sorting, column definitions, column filters and row selection
-are not included. To filter a loaded list, use a [reaction](#filter-with-a-form). A
-checkbox in a row is a checkbox you write in the body.
+Sorting, column definitions, column filters and row selection are not included. To filter a
+loaded list, use a [reaction](#filter-with-a-form). A checkbox in a row is a checkbox you
+write in the body.

@@ -18,7 +18,11 @@ released at the same version number.
   - `serverside-data` and `create-pagination` make one over pages that the server cuts. It sends a
     request for each change of page, page size or filter, and needs no count of the rows.
   - `table-rows` renders the rows in markup you write, and gives them their React keys.
-  - `pagination` renders Previous, the page number and Next.
+  - `pagination` renders Previous, the numbers of the first page and of those around the current
+    one, and Next.
+  - `:total-fetcher` is an option of `create` for the number of records. With it the table also
+    derefs to `:total` and `:page-count`, and `pagination` has a button for the last page. Without
+    it nothing is counted.
   - `set-page!` and `set-page-size!`.
 
 ## [0.9.1] - 2026-12-17

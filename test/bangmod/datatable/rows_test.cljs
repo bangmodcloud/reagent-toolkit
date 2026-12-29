@@ -73,6 +73,45 @@
   (testing "a long value is cut short"
     (is (> 300 (count (ex-message (error-of (apply str (repeat 5000 "x")) identity)))))))
 
+(deftest a-total-is-fetched
+  (is (= 2 (rows/fetch-total users count false)))
+  (is (= 2 (rows/fetch-total {:success? true :data users} #(count (:data %)) false)))
+  (is (= 45 (rows/fetch-total {:success? true
+                               :data     {:content users
+                                          :page    {:size 2 :number 0 :totalElements 45 :totalPages 23}}}
+                              #(get-in % [:data :page :totalElements]) true)))
+  (is (= 0 (rows/fetch-total [] count false)))
+  (testing "nil is not known"
+    (is (nil? (rows/fetch-total nil #(throw (ex-info "called" {:with %})) false)) "not called")
+    (is (nil? (rows/fetch-total {:success? false :error {:status 500}}
+                                #(get-in % [:data :page :totalElements]) true)))))
+
+(defn- total-error [value fetcher one-page?]
+  (try (rows/fetch-total value fetcher one-page?) nil
+       (catch :default e (ex-message e))))
+
+(deftest what-is-not-a-total-is-refused
+  (doseq [[x shown] [[-1 "-1"] [2.5 "2.5"] ["45" "\"45\""] [true "true"]
+                     [{:size 2 :totalElements 45} "a map with the keys [:size :totalElements]"]]
+          one-page? [true false]]
+    (is (= (str "datatable: the total must be an integer from 0, or nil when it is not known, but"
+                " got " shown)
+           (total-error users (constantly x) one-page?))))
+  (is (some? (total-error users (constantly ##NaN) false)))
+  (testing "the rows themselves: count them"
+    (doseq [[value fetcher example]
+            [[users identity "count"]
+             [{:success? true :data users} :data "#(count (:data %))"]
+             [{:success? true :data {:orders users}} #(:orders (:data %)) "#(count (:orders (:data %)))"]
+             [{:rows users} :rows "#(count (:rows %))"]]]
+      (is (re-find #"got \[\{:id 1\} \{:id 2\}\]\. Count the rows, e\.g\. "
+                   (total-error value fetcher false)))
+      (is (= (str "{:total-fetcher " example "}")
+             (re-find #"\{:total-fetcher .*$" (total-error value fetcher false))))))
+  (testing "but not those of one page"
+    (is (re-find #"rows of one page\. Take the number that the server sent"
+                 (total-error {:success? true :data {:content users}} #(:content (:data %)) true)))))
+
 (defn- key-of [element]
   (:key (meta element)))
 

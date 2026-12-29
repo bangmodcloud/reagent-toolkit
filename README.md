@@ -1,4 +1,38 @@
-# reagent-toolkit
+# PREFACE
+#### What is reagent-toolkit (and why I built it)?
+A collection of utility libraries designed to make SPA development with **Reagent** and **re-frame** dead simple to write and read. 
+In the era of AI-assisted coding, keeping code short, clean, and predictable matters more than ever. That’s the main goal of this toolkit.
+#### Quick Look: Server-side, Filterable Data Table
+See how `http`, `dtable`, and `form` work together:
+```
+(http/defapi :user-search {:base-url "/api"}
+  {:page {:method :get :uri "/user-search"}})
+
+(defn server-users []
+  (r/with-let [pagination  (dtable/create-pagination {:page 0 :page-size 10})
+               filter-form (form/create-form :user-search-filter)
+               form-data   (r/reaction {:email-start-with
+                                        (fields/get-field-display-value filter-form :email)})
+               users       (dtable/serverside-data
+                             (http/execute :user-search :page
+                                           {:params (merge @form-data @pagination)}))
+               table       (dtable/create {:data        users
+                                           :row-fetcher #(:data %)
+                                           :pagination  pagination})]
+    (let [{:keys [data error loading?] :as response} @users]
+      [:<>
+       [:label "Email starts with "
+        [:input (fields/register-field filter-form :email {:default-value ""})]]
+       [:table.table {:aria-busy loading?}
+          [:thead [:tr [:th "Name"] [:th "Email"]]]
+          [:tbody
+           (dtable/table-rows table [{:keys [name email]}]
+             [:tr [:td name] [:td email]])]]
+       [dtable/pagination table]])))
+```
+###### Note: English isn't my first language, so the docs below were written with the help of AI.
+
+## reagent-toolkit
 
 Build forms, fetch data, route between pages and page through tables in
 [Reagent](https://reagent-project.github.io/).

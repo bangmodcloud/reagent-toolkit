@@ -9,7 +9,7 @@ See how `http`, `dtable`, and `form` work together:
   {:page {:method :get :uri "/user-search"}})
 
 (defn server-users []
-  (r/with-let [pagination  (dtable/create-pagination {:page 0 :page-size 10})
+  (r/with-let [pagination  (dtable/create-pagination {:page 1 :page-size 10})
                filter-form (form/create-form :user-search-filter)
                form-data   (r/reaction {:email-start-with
                                         (fields/get-field-display-value filter-form :email)})

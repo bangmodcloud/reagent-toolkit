@@ -18,7 +18,7 @@
    [dtable/pagination table]])
 
 (defn server-table [load-users]
-  (r/with-let [pagination (dtable/create-pagination {:page 0 :page-size 10})
+  (r/with-let [pagination (dtable/create-pagination {:page 1 :page-size 10})
                users      (dtable/serverside-data (load-users :all {:params @pagination}))
                table      (dtable/create {:data        users
                                           :row-fetcher #(:data %)

@@ -1,8 +1,8 @@
 (ns bangmod.datatable.core
   "Pagination for a table whose markup you write yourself, over a list that is loaded or one
-   that the server cuts into pages. Pages are 0-based in every function and option, and shown
-   1-based. The number of rows is not needed, so no server has to count them. A table that is
-   given one, with the `:total-fetcher` of `create`, also knows which page is the last."
+   that the server cuts into pages. Pages are counted from 1, in every function and option as
+   on the buttons. The number of rows is not needed, so no server has to count them. A table
+   that is given one, with the `:total-fetcher` of `create`, also knows which page is the last."
   (:require [bangmod.datatable.check :refer [check]]
             [bangmod.datatable.page :as page]
             [bangmod.datatable.rows :as rows]
@@ -18,9 +18,6 @@
 (defn- check-table [x]
   (check (instance? Table x) "a table from dtable/create" x))
 
-(defn- check-page-size [x]
-  (check (and (integer? x) (pos? x)) "a page size that is a positive integer" x))
-
 (defn- check-fetcher
   "A map or a vector could be called too, but would find nothing: it is options or a path given
    by mistake."
@@ -33,13 +30,10 @@
    arguments of a call in `serverside-data`, and for `create`.
 
    opts:
-     :page      - the page to start on, 0-based (default 0)
+     :page      - the page to start on, counted from 1 (default 1)
      :page-size - rows per page (default 10)"
-  [{:keys [page page-size]}]
-  (server/pagination
-    {:page      (let [page (if (nil? page) 0 page)]
-                  (check (and (integer? page) (not (neg? page))) "a page that is 0 or more" page))
-     :page-size (check-page-size (if (nil? page-size) 10 page-size))}))
+  [opts]
+  (server/pagination (page/start opts)))
 
 (defn ^:no-doc load-pages
   "The runtime `serverside-data` expands into."
@@ -73,7 +67,7 @@
 
    Deref it for `{:rows <this page's rows> :page :page-size :has-next?}`, and while the number of
    records is known for `:total` and `:page-count` as well. For a loaded list `:page` is always a
-   page that exists, or 0. When the data shrinks it is the last page, and the page the user was
+   page that exists, or 1. When the data shrinks it is the last page, and the page the user was
    on comes back when the data does."
   [{:keys [data row-fetcher total-fetcher pagination page-size row-key]}]
   (let [server? (instance? server/ServerData data)]
@@ -124,19 +118,19 @@
       (->Table pagination a-view (or row-key :id)))))
 
 (defn set-page!
-  "Shows page `n`, 0-based. In a loaded list a page past the end shows the last one, until there
-   is more data. From a server it is an empty page."
+  "Shows page `n`, counted from 1. Anything below 1 is page 1. In a loaded list a page past the
+   end shows the last one, until there is more data. From a server it is an empty page."
   [table n]
   (let [pagination (.-pagination ^Table (check-table table))]
     (check (integer? n) "a page that is an integer" n)
-    (server/move! pagination #(assoc % :page (max 0 n))))
+    (server/move! pagination #(assoc % :page (max 1 n))))
   nil)
 
 (defn set-page-size!
   "Shows `n` rows per page, on the page that holds the first row now visible."
   [table n]
   (let [{:keys [rows page]} (server/untracked #(deref (.-a-view ^Table (check-table table))))]
-    (check-page-size n)
+    (page/check-size n)
     ;; With rows it is the page they are on. Without any, the one to come back to.
     (server/move! (.-pagination ^Table table)
                   #(page/resize (cond-> % (seq rows) (assoc :page page)) n)))
@@ -185,12 +179,12 @@
     (if (number? x)
       (let [current? (= page x)]
         ^{:key x}
-        [button {:label    (str "Page " (inc x))
+        [button {:label    (str "Page " x)
                  :current? current?
                  ;; The number after the current page is the button Next under another name.
                  :busy?    (and (= x (inc page)) (page/waiting? view))
                  :on-click (when-not current? #(go! table (constantly x)))}
-         (inc x)])
+         x])
       (let [n (if (= :back x) -5 5)]
         ^{:key x}
         [button {:label    (if (neg? n) "Back 5 pages" "Forward 5 pages")
@@ -219,7 +213,7 @@
        [:nav {:aria-label "Pagination"}
         [:ul.pagination {:class class}
          [button {:label     "Previous page"
-                  :disabled? (zero? page)
+                  :disabled? (= 1 page)
                   :on-click  #(go! table page/previous)}
           prev-label]
          (numbers table view)

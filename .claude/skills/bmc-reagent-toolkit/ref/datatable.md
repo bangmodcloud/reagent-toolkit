@@ -1,6 +1,6 @@
 # Datatable reference
 
-`bangmod.datatable.core` as `dtable`, version 0.10.0. Pagination over rows you render yourself, for a
+`bangmod.datatable.core` as `dtable`, version 0.10.1. Pagination over rows you render yourself, for a
 loaded list or pages from the server, and a pagination component. Examples use the aliases from
 [SKILL.md](../SKILL.md).
 
@@ -21,14 +21,18 @@ loaded list or pages from the server, and a pagination component. Examples use t
 ## Install
 
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.0"}}}
+{:deps {io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.1"}}}
 ```
 
 Added in 0.10.0. It needs Reagent only and works without the other modules.
 
 ## API
 
-**Pages are 0-based in every call and option.** Only the buttons show them 1-based.
+**Pages are 1-based in every call and option**, as on the buttons. What counts from 0, such as
+Spring Data or react-paginate, needs `(dec page)` in and `(inc n)` out.
+
+**Version 0.10.0 counted pages from 0.** In an app on it the first page is `{:page 0}` and
+`(set-page! table 0)`, and a server or component that counts from 0 needs no `dec` or `inc`.
 
 **There is no total and no page count by default**, so that servers do not have to count rows. Add
 `:total-fetcher` only when the number is asked for, see [Number of records](#number-of-records).
@@ -51,17 +55,17 @@ options for any of them.
 | Key | What it holds |
 | --- | --- |
 | `:rows` | Vector of the current page's rows. While a server page loads, the previous rows |
-| `:page` | Current page, 0-based. While a server page loads, the one being loaded |
+| `:page` | Current page, 1-based. While a server page loads, the one being loaded |
 | `:page-size` | Rows per page |
 | `:has-next?` | Whether there is a next page. From a server without a known total: the page came back full. False while one loads |
 | `:total`, `:page-count` | Only there while the total is known, which takes a `:total-fetcher` |
 
-`(dtable/create-pagination {:page 0 :page-size 10})` returns a pagination, which derefs to exactly
+`(dtable/create-pagination {:page 1 :page-size 10})` returns a pagination, which derefs to exactly
 that map as it is now. nil gives the default, anything else that does not fit throws.
 
 | Option | Required | Default | What it takes |
 | --- | --- | --- | --- |
-| `:page` | No | `0` | Integer from 0. The page to start on |
+| `:page` | No | `1` | Integer from 1. The page to start on |
 | `:page-size` | No | `10` | Positive integer |
 
 `(dtable/serverside-data (f arg …))` is a macro that returns data for `create`. It derefs to nil
@@ -99,7 +103,7 @@ first visible row on screen.
 | Option | Required | Default | What it takes |
 | --- | --- | --- | --- |
 | `table` | Yes | | What `create` returned |
-| `n` for `set-page!` | Yes | | Integer. Below 0 is page 0. Past the end is the last page of a loaded list, and an empty page from a server. |
+| `n` for `set-page!` | Yes | | Integer, 1-based. Below 1 is page 1. Past the end is the last page of a loaded list, and an empty page from a server. |
 | `n` for `set-page-size!` | Yes | | Positive integer |
 
 Any other `n` throws, strings and nil included.
@@ -123,7 +127,7 @@ Any other `n` throws, strings and nil included.
 ```
 
 - Setup calls, `create` included, go in `r/with-let` bindings. In the body they would run on every
-  render: a new request, and a new table on page 0.
+  render: a new request, and a new table on page 1.
 - Deref in the body. A deref in a binding reads the value once. Reactions built there are fine.
 - The bindings do not run again when the component's arguments change, so key the component:
   `^{:key id} [team-table id]`.
@@ -170,7 +174,7 @@ any function will do:
   fewer pages, the last one shows, and clearing the filter returns to the earlier page. A moment of
   nil data does not lose the page either.
 - With pages from a server, a filter change goes to the first page by itself.
-- To go to the first page on a filter change of a loaded list, call `(dtable/set-page! table 0)` in
+- To go to the first page on a filter change of a loaded list, call `(dtable/set-page! table 1)` in
   the same handler.
 - Parse values from a `:select` or the URL, which are strings:
   `(dtable/set-page-size! table (js/parseInt (.. % -target -value) 10))`.
@@ -193,7 +197,7 @@ returns a JSON array:
   {:page {:uri "/user-search"}})
 
 (defn user-pages []
-  (r/with-let [pagination (dtable/create-pagination {:page 0 :page-size 10})
+  (r/with-let [pagination (dtable/create-pagination {:page 1 :page-size 10})
                f          (form/create-form :user-pages)
                filters    (r/reaction {:email-start-with (fields/get-field-display-value f :email)})
                users      (dtable/serverside-data
@@ -220,9 +224,10 @@ returns a JSON array:
   arguments must deref the pagination, or `set-page!` throws. Equal arguments send nothing.
 - **Everything goes inside `:params`.** `(merge @filters {:params …})` puts the filter beside
   `:params`, where `execute` ignores it. For a server with other names build the map yourself:
-  `{:params {:limit (:page-size @pagination) …}}`.
+  `{:params {:limit (:page-size @pagination) …}}`. One that counts pages from 0 needs
+  `(dec (:page @pagination))`, and an offset is `(* (dec page) page-size)`.
 - One request on mount and one per change of page, size or filter. None from other renders or after
-  unmount. A filter change goes back to page 0.
+  unmount. A filter change goes back to page 1.
 - While a page loads, the previous rows and their `index` stay.
 - A failed page has no rows, and Previous still works. **Keep the pagination and the filter inputs
   outside the `cond`.**
@@ -255,8 +260,8 @@ The library does not print the total: write `(when-let [total (:total @table)] [
 | Pages from the server | The number in the response, never a `count` of its rows, which are one page |
 
 Spring Data sends `{"content": […], "page": {"size", "number", "totalElements", "totalPages"}}` for
-a `PagedModel`, and reads the parameters `page` and `size`:
-`{:params {:page (:page @pagination) :size (:page-size @pagination)}}`.
+a `PagedModel`, and reads the parameters `page` and `size`. It counts pages from 0:
+`{:params {:page (dec (:page @pagination)) :size (:page-size @pagination)}}`.
 
 ```clojure
 (dtable/create {:data          users
@@ -276,6 +281,7 @@ a `PagedModel`, and reads the parameters `page` and `size`:
 ## Another pagination component
 
 Any component works: give it `:page` from `@table` and call `set-page!` with the page it reports.
+react-paginate counts from 0, so it needs `dec` in and `inc` out. A 1-based component needs neither.
 One that needs a page count needs a `:total-fetcher`, see
 [Number of records](#number-of-records). With react-paginate, after
 `npm install react-paginate` and `["react-paginate$default" :as ReactPaginate]` in the `:require`:
@@ -286,8 +292,8 @@ One that needs a page count needs a `:total-fetcher`, see
     (when (and page-count (< 1 page-count))
       [:> ReactPaginate
        {:page-count page-count
-        :force-page page
-        :on-page-change #(dtable/set-page! table (.-selected ^js %))
+        :force-page (dec page)
+        :on-page-change #(dtable/set-page! table (inc (.-selected ^js %)))
         :page-range-displayed 5 :margin-pages-displayed 1 :break-label "…"
         :container-class-name "pagination"
         :page-class-name      "page-item" :page-link-class-name     "page-link"
@@ -299,9 +305,8 @@ One that needs a page count needs a `:total-fetcher`, see
 
 - Without `$default`, React reports an invalid element type.
 - `:force-page` keeps the buttons in step when a filter or `set-page!` changes the page.
-- Keep the `when`. react-paginate warns if `:force-page` is past the last page, which page 0 is
-  when there are no rows. With server pages pass `(min page (dec page-count))`.
-- It is 0-based like the table. A 1-based component needs `(inc page)` in and `(dec n)` out.
+- Keep the `when`. react-paginate warns if `:force-page` is past the last page, which even the first
+  is when there are no rows. With server pages pass `(dec (min page page-count))`.
 
 ## Filter
 
@@ -364,7 +369,8 @@ For an SSE handle, loading is `(zero? (:message-count @stream))`.
 | "the total must be an integer from 0" | The `:total-fetcher` returned the rows or a string. Use `count`, or the number the server sent. |
 | "expected a table from dtable/create" | The data was passed instead of the table. |
 | "expected a page size that is a positive integer" | A string from a `:select`. Parse it. |
-| The wrong page is active | A 1-based page number was used. |
+| "expected a page that is a positive integer (pages are counted from 1)" | `{:page 0}`, as in 0.10.0. The first page is 1, which is also the default. |
+| The next or previous page is active, or the server sends its rows | A server or component that counts from 0. Send it `(dec page)`, and `inc` what it reports. Not on 0.10.0, which counts from 0 itself. |
 | "serverside-data expects a function call" | Move the `let`, `if` or `->` into a function and call that. |
 | "the arguments of the call in serverside-data are the same" | They do not deref the pagination. Pass it in, not only read it inside the function. |
 | "needs the :pagination that its call reads" | Give `create` the same one, `:pagination pagination`. |

@@ -51,14 +51,17 @@ In a ClojureScript app with React and React DOM available, add the entries you n
 to the `:deps` map in `deps.edn`. All four libraries are available on Clojars.
 
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.10.0"}
-        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.10.0"}
-        io.github.bangmodcloud/reagent-router    {:mvn/version "0.10.0"}
-        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.0"}}}
+{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.10.1"}
+        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.10.1"}
+        io.github.bangmodcloud/reagent-router    {:mvn/version "0.10.1"}
+        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.1"}}}
 ```
 
 **Upgrading from 0.8.0?** HTTP request reactions now start empty and each SSE
 stream has its own state. See the [migration notes](CHANGELOG.md#090---2026-12-17).
+
+**Using `reagent-datatable` 0.10.0?** Its pages now count from 1 instead of 0, so code that
+names a page has to change. See the [migration notes](CHANGELOG.md#0101---2026-12-30).
 
 ### Install from Git
 

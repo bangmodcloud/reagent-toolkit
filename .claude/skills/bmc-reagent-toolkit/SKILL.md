@@ -5,15 +5,15 @@ description: Implement, review, debug or migrate ClojureScript using bangmod.for
 
 # reagent-toolkit for Reagent apps
 
-Target **0.10.0**. Check the project's dependency version, namespace aliases and existing
+Target **0.10.1**. Check the project's dependency version, namespace aliases and existing
 registrations first. Preserve the app's endpoint names, payloads, route keys and auth
 conventions. Use only the modules the task needs.
 
 ```clojure
-{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.10.0"}
-        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.10.0"}
-        io.github.bangmodcloud/reagent-router    {:mvn/version "0.10.0"}
-        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.0"}}}
+{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.10.1"}
+        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.10.1"}
+        io.github.bangmodcloud/reagent-router    {:mvn/version "0.10.1"}
+        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.1"}}}
 ```
 
 Reagent 2, re-frame and core.async arrive transitively. The app supplies npm `react` and

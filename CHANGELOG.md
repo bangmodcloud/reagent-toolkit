@@ -7,6 +7,32 @@ released at the same version number.
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-30
+
+**Breaking for `reagent-datatable`, although this is a patch version:** its pages are counted from 1
+instead of 0. Check every place where your code names a page.
+
+`reagent-form`, `reagent-http-api` and `reagent-router` are unchanged.
+
+### Changed
+
+- **datatable:** **breaking:** pages are counted from 1 in the API, as they always were on the
+  buttons. Before, `create-pagination`, `@pagination`, `(:page @table)` and `set-page!` counted
+  from 0, and so did the page sent to the server. What people see stays the same.
+  - `(create-pagination {:page 0})` now throws. Write `{:page 1}`, or leave `:page` out, as 1 is
+    the default.
+  - `set-page!` takes one more than before: `(set-page! table 1)` shows the first page. It does not
+    throw for a number written for 0.10.0. 0 still shows the first page, and any other number the
+    page before the one it meant.
+  - Code that shows `(inc (:page @table))` to people has to drop the `inc`.
+  - `{:params @pagination}` sends `page=1` for the first page. For a server that counts from 0,
+    such as Spring Data, send `(dec (:page @pagination))`. An offset is now
+    `(* (dec page) page-size)`.
+  - A pagination component that counts from 0, such as react-paginate, needs
+    `:force-page (dec page)` and `(set-page! table (inc n))`. One that counts from 1 no longer
+    needs converting.
+  - The row `index` in `table-rows` still counts from 0. It is a position in the list.
+
 ## [0.10.0] - 2026-12-29
 
 `reagent-form`, `reagent-http-api` and `reagent-router` are unchanged, so upgrading them needs no
@@ -294,7 +320,8 @@ No behaviour change: `internal/parse`, navigation and `url-for` are unchanged.
 - Initial extraction of `reagent-form`, `reagent-http-api` and `reagent-router`
   into a three-module repo.
 
-[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.8.0...v0.9.0

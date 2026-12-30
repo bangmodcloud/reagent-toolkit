@@ -1,6 +1,6 @@
 # Integration reference
 
-Combining the modules, version 0.10.0. Examples use the aliases and definitions from
+Combining the modules, version 0.10.1. Examples use the aliases and definitions from
 [SKILL.md](../SKILL.md#canonical-code) and `new-project` from
 [form.md](form.md#use-the-response).
 
@@ -267,6 +267,7 @@ the old behavior still applies.
 | 0.9.0 | Streams shared one state per endpoint, and an HTTP reaction could start with an earlier answer. |
 | 0.9.1 | Forms skipped `false` as if it were nil. |
 | 0.10.0 | `reagent-datatable` did not exist. |
+| 0.10.1 | `reagent-datatable` counted pages from 0. See [datatable.md](datatable.md#api). |
 
 For 0.9.0:
 

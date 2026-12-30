@@ -123,8 +123,8 @@ defaults.
 - The element `:id` defaults to the field name. Set `:id` when two forms on a page share a field
   name, or two elements get one ID.
 - A successful submit keeps the values. `(form-api/reset-form f)` takes the form back to its
-  initial values, and needs a version later than 0.10.1. Up to 0.10.1, or for another record, mount
-  a new instance by changing the component's `:key`. See [reset.md](reset.md).
+  initial values, and needs 0.11.0 or later. Before 0.11.0, or for another record, mount a new
+  instance by changing the component's `:key`. See [reset.md](reset.md).
 - Reusing a form ID replaces the registry entry, while components holding the old form keep
   using it. Give repeated forms distinct IDs, such as `(str "ship-" id)`. The registry never
   drops an entry, so do not make a new ID on every mount.

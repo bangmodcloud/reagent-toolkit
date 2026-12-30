@@ -34,7 +34,7 @@ values, and reading one in render subscribes that component.
 | `(form-api/get-field-display-error f k)` | The field's error once it is touched, else nil. |
 | `(form-api/get-all-fields-errors f)` | A sequence of `{:field k :error message}`, touched or not. Skips an error of `false`. |
 | `(form-api/get-form-display-error f)` | The submission error. Nil while submitting. |
-| `(form-api/reset-form f)` | Takes the form, its groups and its arrays back to the initial values and clears all errors. Always returns nil. Does not cancel a submission in flight. **Needs a version later than 0.10.1.** See [reset.md](reset.md). |
+| `(form-api/reset-form f)` | Takes the form, its groups and its arrays back to the initial values and clears all errors. Always returns nil. Does not cancel a submission in flight. **Needs 0.11.0 or later.** See [reset.md](reset.md). |
 | `(form-api/get-is-submitting f)` | `true` while a submission is in flight. Nil before the first one, `false` after. |
 | `(form-api/change-field-value f k v)` | Stores `v`, marks the field touched and validates it. `k` needs no input. |
 | `(form-api/touch f k)` | The first time it stores the display value and marks the field touched. It always validates. |

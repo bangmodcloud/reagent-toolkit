@@ -7,6 +7,11 @@ released at the same version number.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-31
+
+`reagent-http-api`, `reagent-router` and `reagent-datatable` are unchanged. Upgrading
+`reagent-form` needs no code changes.
+
 ### Added
 
 - **form:** `(form-api/reset-form f)` takes a form back to its initial values, for a "Clear" button
@@ -353,7 +358,8 @@ No behaviour change: `internal/parse`, navigation and `url-for` are unchanged.
 - Initial extraction of `reagent-form`, `reagent-http-api` and `reagent-router`
   into a three-module repo.
 
-[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.0...v0.9.1

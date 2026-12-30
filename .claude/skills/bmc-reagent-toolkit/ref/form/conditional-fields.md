@@ -44,8 +44,8 @@ hides inputs, or when one form is filled in over several steps.
 - Showing the field again registers it again, empty or with its initial value.
 - `(form-api/reset-form f)` unticks the box without running this handler, so `:tax-id` stays
   registered and blocks the submit. Deregister it first:
-  `(do (form-api/deregister-fields f :tax-id) (form-api/reset-form f))`. It needs a version later
-  than 0.10.1. See [reset.md](reset.md).
+  `(do (form-api/deregister-fields f :tax-id) (form-api/reset-form f))`. It needs 0.11.0 or
+  later. See [reset.md](reset.md).
 - With the box unticked the body gets `{:email "…" :company? false}`, with no `:tax-id` key.
 - A hidden `form/FieldGroup` or `form/FieldArray` stays in the payload the same way. Deregister
   its name on the parent: `(form-api/deregister-fields f :billing)`.

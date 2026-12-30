@@ -5,7 +5,7 @@ Uses: `required`, `text-field` and `submit-area` from [basic-form.md](basic-form
 
 `(form-api/reset-form f)` takes a form back to its initial values, groups and array rows included.
 Read this for a "Clear" or "Undo" button, and for a form that starts over after a successful
-submit. **It needs a version later than 0.10.1.** In 0.10.1 and older it does not exist, and the
+submit. **It needs 0.11.0 or later.** Before 0.11.0 it does not exist, and the
 only way to clear a form is to change the `:key` of the component that creates it.
 
 ## Clear button, and an empty form after a success

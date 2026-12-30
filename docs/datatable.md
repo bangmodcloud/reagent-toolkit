@@ -117,7 +117,7 @@ Filter the rows before they reach the table, in a reaction. This one uses
 ```clojure
 (ns example.filtered-users
   (:require [bangmod.datatable.core :as dtable]
-            [bangmod.form.api :as fields]
+            [bangmod.form.api :as form-api]
             [bangmod.form.core :as form]
             [bangmod.http-api.core :as http]
             [clojure.string :as str]
@@ -132,12 +132,12 @@ Filter the rows before they reach the table, in a reaction. This one uses
   (r/with-let [users       (http/execute :users :all)
                filter-form (form/create-form :user-filter)
                form-data   (r/reaction {:email-start-with
-                                        (fields/get-field-display-value filter-form :email)})
+                                        (form-api/get-field-display-value filter-form :email)})
                matches     (r/reaction (filter-users @users @form-data))
                table       (dtable/create {:data matches})]
     [:<>
      [:label "Email starts with "
-      [:input (fields/register-field filter-form :email {:default-value ""})]]
+      [:input (form-api/register-field filter-form :email {:default-value ""})]]
      [:table.table
       [:thead [:tr [:th "Name"] [:th "Email"]]]
       [:tbody
@@ -237,7 +237,7 @@ with at most ten users. The server never sends a count, so it never has to run o
 ```clojure
 (ns example.server-users
   (:require [bangmod.datatable.core :as dtable]
-            [bangmod.form.api :as fields]
+            [bangmod.form.api :as form-api]
             [bangmod.form.core :as form]
             [bangmod.http-api.core :as http]
             [reagent.core :as r]))
@@ -249,7 +249,7 @@ with at most ten users. The server never sends a count, so it never has to run o
   (r/with-let [pagination  (dtable/create-pagination {:page 1 :page-size 10})
                filter-form (form/create-form :user-search-filter)
                form-data   (r/reaction {:email-start-with
-                                        (fields/get-field-display-value filter-form :email)})
+                                        (form-api/get-field-display-value filter-form :email)})
                users       (dtable/serverside-data
                              (http/execute :user-search :page
                                            {:params (merge @form-data @pagination)}))
@@ -259,7 +259,7 @@ with at most ten users. The server never sends a count, so it never has to run o
     (let [{:keys [data error loading?] :as response} @users]
       [:<>
        [:label "Email starts with "
-        [:input (fields/register-field filter-form :email {:default-value ""})]]
+        [:input (form-api/register-field filter-form :email {:default-value ""})]]
        (cond
          (nil? response)
          [:p "Loading users…"]

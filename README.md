@@ -12,7 +12,7 @@ See how `http`, `dtable`, and `form` work together:
   (r/with-let [pagination  (dtable/create-pagination {:page 1 :page-size 10})
                filter-form (form/create-form :user-search-filter)
                form-data   (r/reaction {:email-start-with
-                                        (fields/get-field-display-value filter-form :email)})
+                                        (form-api/get-field-display-value filter-form :email)})
                users       (dtable/serverside-data
                              (http/execute :user-search :page
                                            {:params (merge @form-data @pagination)}))
@@ -22,7 +22,7 @@ See how `http`, `dtable`, and `form` work together:
     (let [{:keys [data error loading?] :as response} @users]
       [:<>
        [:label "Email starts with "
-        [:input (fields/register-field filter-form :email {:default-value ""})]]
+        [:input (form-api/register-field filter-form :email {:default-value ""})]]
        [:table.table {:aria-busy loading?}
           [:thead [:tr [:th "Name"] [:th "Email"]]]
           [:tbody
@@ -106,7 +106,7 @@ Submit an empty name to see the validation message, then enter a name and try ag
 
 ```clojure
 (ns example.greeting
-  (:require [bangmod.form.api :as fields]
+  (:require [bangmod.form.api :as form-api]
             [bangmod.form.core :as form]
             [clojure.string :as str]
             [reagent.core :as r]))
@@ -121,8 +121,8 @@ Submit an empty name to see the validation message, then enter a name and try ag
                         (reset! saved name)
                         (dispatch nil))]
     [:form {:on-submit submit}
-     [:label "Name " [:input (fields/register-field f :name {:validators [required]})]]
-     (when-let [error (fields/get-field-display-error f :name)]
+     [:label "Name " [:input (form-api/register-field f :name {:validators [required]})]]
+     (when-let [error (form-api/get-field-display-error f :name)]
        [:p {:role "alert"} error])
      [:button {:type "submit"} "Say hello"]
      (when @saved [:p "Hello, " @saved "!"])]))

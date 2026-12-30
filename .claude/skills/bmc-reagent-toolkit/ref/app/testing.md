@@ -1,6 +1,6 @@
 # Test under Node
 
-Aliases: `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `str` = `clojure.string`.
+Aliases: `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `str` = `clojure.string`.
 
 What a `:node-test` build needs before these libraries load, how to test form logic without a
 DOM, and the pure http-api functions that pin the server contract. Route tests are in
@@ -11,7 +11,7 @@ http-api namespaces to the aliases above.
 
 ```text
 (ns app.project-test
-  (:require [bangmod.form.api :as fields]
+  (:require [bangmod.form.api :as form-api]
             [bangmod.form.core :as form]
             [bangmod.http-api.retry :as retry]
             [bangmod.http-api.sse :as sse]
@@ -70,16 +70,16 @@ event. Pass the send function in as an argument so that a test can replace it. `
           submit (rename-handler f (fn [name]
                                      (swap! sent conj name)
                                      (js/Promise.resolve "Name is taken.")))]
-      (fields/register-field f :name {:validators [required]})
-      (fields/change-field-value f :name "")
+      (form-api/register-field f :name {:validators [required]})
+      (form-api/change-field-value f :name "")
       (submit nil)
       (is (= [] @sent) "an invalid form does not send")
-      (is (= "This field is required." (fields/get-field-display-error f :name)))
-      (fields/change-field-value f :name " Atlas 2 ")
+      (is (= "This field is required." (form-api/get-field-display-error f :name)))
+      (form-api/change-field-value f :name " Atlas 2 ")
       (.then (submit nil)
              (fn []
                (is (= ["Atlas 2"] @sent))
-               (is (= "Name is taken." (fields/get-form-display-error f)))
+               (is (= "Name is taken." (form-api/get-form-display-error f)))
                (done))))))
 ```
 

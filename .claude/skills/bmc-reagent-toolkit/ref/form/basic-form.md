@@ -1,6 +1,6 @@
 # Create a form with validated fields
 
-Aliases: `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `http` = `bangmod.http-api.core`, `r` = `reagent.core`, `str` = `clojure.string`.
+Aliases: `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `http` = `bangmod.http-api.core`, `r` = `reagent.core`, `str` = `clojure.string`.
 
 Create a form, put inputs on it, validate them and show errors: read this for every new form. It
 is the home of the helpers `required`, `text-field` and `submit-area`, which the other form files
@@ -18,15 +18,15 @@ either. [submission.md](submission.md) sends a real one.
 (defn text-field [f k {:keys [id label] :as config}]
   [:div
    [:label {:for id} label]
-   [:input (fields/register-field f k (merge {:default-value ""} (dissoc config :label)))]
-   (when-let [error (fields/get-field-display-error f k)]
+   [:input (form-api/register-field f k (merge {:default-value ""} (dissoc config :label)))]
+   (when-let [error (form-api/get-field-display-error f k)]
      [:p {:role "alert"} error])])
 
 (defn submit-area [f label]
   [:<>
-   (when-let [error (fields/get-form-display-error f)]
+   (when-let [error (form-api/get-form-display-error f)]
      [:p {:role "alert"} error])
-   [:button {:type "submit" :disabled (boolean (fields/get-is-submitting f))} label]])
+   [:button {:type "submit" :disabled (boolean (form-api/get-is-submitting f))} label]])
 
 (defn rename-form [{:keys [id name]} save!]
   (r/with-let [f       (form/create-form :rename-project {:initial-values {:name name}})
@@ -68,7 +68,8 @@ instance, so without the key a new `id` keeps the old request, form and values.
 | --- | --- | --- | --- |
 | `:initial-values` | No | `{}` | A map of field name to value, or a Reagent atom, cursor or reaction holding one. A value that is neither a map nor derefable throws. |
 
-`(fields/register-field f k config)` returns the props for the element. Pass `{}` for the defaults.
+`(form-api/register-field f k config)` returns the props for the element. Pass `{}` for the
+defaults.
 
 | Option | Required | Default | What it takes |
 | --- | --- | --- | --- |
@@ -76,9 +77,9 @@ instance, so without the key a new `id` keeps the old request, form and values.
 | `:default-value` | No | nil | The value when nothing is stored and there is no initial value. |
 | `:id` | No | The field name | The element ID. Set it when two forms on a page share a field name. |
 | `:type` | No | `"text"` | The input type. The default is harmless on `:select` and `:textarea`. |
-| `:on-focus` | No | `(fields/touch f k)` | A handler that replaces the default. The default shows an empty required field's error **at once**. |
-| `:on-change` | No | `(fields/change-field-value f k event.target.value)` | A handler that replaces the default. |
-| `:on-blur` | No | `(fields/validate-field f k)` | A handler that replaces the default. |
+| `:on-focus` | No | `(form-api/touch f k)` | A handler that replaces the default. The default shows an empty required field's error **at once**. |
+| `:on-change` | No | `(form-api/change-field-value f k event.target.value)` | A handler that replaces the default. |
+| `:on-blur` | No | `(form-api/validate-field f k)` | A handler that replaces the default. |
 | `:value` | No | The display value | A non-nil value overrides the returned `:value` prop. Nothing is stored. |
 | Any other key | No | Not set | Passed to the element: `:class`, `:rows`, `:placeholder`, `:auto-complete`. |
 
@@ -87,15 +88,15 @@ instance, so without the key a new `id` keeps the old request, form and values.
 - **`create-form` and `create-form-submission` are `r/with-let` bindings.** In the render body
   `create-form` makes a new empty form on every render, so typing does nothing or the form resets.
   `create-form-submission` there builds a new handler on every render.
-- **Getters and field calls live in `bangmod.form.api` (`fields`), not in `bangmod.form.core`.**
+- **Getters and field calls live in `bangmod.form.api` (`form-api`), not in `bangmod.form.core`.**
   `form/register-field` and `form/get-field-display-value` do not exist. `form` creates forms
-  and builds the submit handler. Everything that reads or changes a form is in `fields`.
+  and builds the submit handler. Everything that reads or changes a form is in `form-api`.
 - Getters return plain values, not reactions, so do not deref them. Call them in the component
   that shows the value. Then a keystroke re-renders only that component.
 - Call `register-field` in render, on every render, and put the result on the element. An input
   that never rendered is not registered, so it is neither validated nor submitted.
 - Each render replaces the validators, so they may close over current data. To compare two
-  fields, read the other with `fields/get-raw-field-value`, or dispatch a message from the submit
+  fields, read the other with `form-api/get-raw-field-value`, or dispatch a message from the submit
   body.
 - A validator that returns `false` blocks the submit **without showing an error**. Wrap
   predicates: `(when-not (valid? v) "…")`.
@@ -103,10 +104,10 @@ instance, so without the key a new `id` keeps the old request, form and values.
   value submits nil, and `str/trim` in the submit body throws.
 - The default `:on-focus` touches the field, so an empty required field shows its error as soon
   as it gets focus. To keep the error hidden until the user leaves or edits the field, pass
-  `:on-focus (fn [_])` and `:on-blur #(fields/touch f k)`. A change always touches the field, so
+  `:on-focus (fn [_])` and `:on-blur #(form-api/touch f k)`. A change always touches the field, so
   an error still shows while the user types.
 - **An `:on-change` of your own replaces the default handler**, so it must store the value itself
-  with `fields/change-field-value`. Without that call the input cannot be typed in. `:on-focus`
+  with `form-api/change-field-value`. Without that call the input cannot be typed in. `:on-focus`
   and `:on-blur` replace their defaults in the same way.
 - A non-nil `:value` in the config replaces the returned `:value` prop only. Nothing is stored and
   nothing of it is submitted.
@@ -114,15 +115,16 @@ instance, so without the key a new `id` keeps the old request, form and values.
 - The submit body calls `dispatch` exactly once before it returns, with nil, an error string or a
   promise of either. Otherwise the handler throws. See [submission.md](submission.md).
 - Keys that are only in `:initial-values` are not submitted. That is why `rename-form` takes `id`
-  from its arguments. A value without an input can be stored with `fields/change-field-value`. It
+  from its arguments. A value without an input can be stored with `form-api/change-field-value`. It
   is submitted too.
 - `:initial-values` takes a map, or a Reagent atom, cursor or reaction that holds one. A value that
   is neither a map nor derefable, such as a vector or a string, throws
   `initial-values must be a map or something derefable`.
 - The element `:id` defaults to the field name. Set `:id` when two forms on a page share a field
   name, or two elements get one ID.
-- There is no reset, and a successful submit keeps the values. To clear, mount a new instance by
-  changing the component's `:key`.
+- A successful submit keeps the values. `(form-api/reset-form f)` takes the form back to its
+  initial values, and needs a version later than 0.10.1. Up to 0.10.1, or for another record, mount
+  a new instance by changing the component's `:key`. See [reset.md](reset.md).
 - Reusing a form ID replaces the registry entry, while components holding the old form keep
   using it. Give repeated forms distinct IDs, such as `(str "ship-" id)`. The registry never
   drops an entry, so do not make a new ID on every mount.

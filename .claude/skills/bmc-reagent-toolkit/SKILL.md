@@ -20,7 +20,8 @@ miss.
 - The `api.md` files and the lists of error texts are for looking something up. Read the task
   file first. It does not need them.
 
-The files describe version 0.10.1. Paths are relative to this file.
+The files describe version 0.10.1, and where they say so, what a later version adds. Paths are
+relative to this file.
 
 ## Start here
 
@@ -53,6 +54,7 @@ The files describe version 0.10.1. Paths are relative to this file.
 
 - [Create a form with validated fields, or an edit form loaded from the server](ref/form/basic-form.md)
 - [Submit a form, or run a command from a button](ref/form/submission.md)
+- [Clear a form, or reset it after a submit](ref/form/reset.md)
 - [Displayed, stored and submitted values](ref/form/values.md)
 - [Checkbox, radio, select, number, file and picker inputs](ref/form/custom-controls.md)
 - [Nested maps and repeating rows](ref/form/nested.md)

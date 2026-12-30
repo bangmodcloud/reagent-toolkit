@@ -95,6 +95,9 @@ For `:element-only`, where `source` is the Reagent atom passed as `:initial-valu
   the initial values. Hide it with CSS to keep them. Plain fields keep theirs.
 - On each render the array adds rows until it has as many as the initial vector. So a growing
   reactive source adds rows, and shrinking the source removes none.
+- `(fields/reset-form f)` on the parent brings removed initial rows back, drops added rows and
+  undoes edits. After a save, update the source first and then reset, and the rows match it. It
+  needs a version later than 0.10.1. See [reset.md](reset.md).
 - Under `:element-only`, drop the entry from the source in the same handler that calls
   `(remove-at! i)`. If the entry stays, the row comes back on the next render. Under `:both`,
   leave the source alone: also shrinking it can make the next row lose its initial value.

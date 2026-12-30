@@ -19,3 +19,34 @@
 
 (deftest an-empty-string-is-a-value
   (is (= "" (value/current {:value "" :default-value "default"} "initial"))))
+
+(deftest a-reset-clears-what-the-user-did
+  (is (= {:name {:default-value "" :value nil :error nil :touched false}
+          :seen {:default-value nil :value nil :error nil :touched false}}
+         (value/reset-fields {:name {:default-value "" :value "typed" :error "Too short" :touched true}
+                              :seen {:default-value nil :value nil :error "Required" :touched false}}
+                             {:name [] :seen []}
+                             {}))))
+
+(deftest a-reset-field-shows-its-initial-value-else-its-default
+  (let [{:keys [name]} (value/reset-fields {:name {:default-value "default" :value false :touched true}}
+                                           {:name []}
+                                           {})]
+    (is (= "initial" (value/current name "initial")))
+    (is (= "default" (value/current name nil)))))
+
+(deftest a-reset-keeps-registered-fields-only
+  (testing "a value stored under a name that was never registered"
+    (is (= [:name] (keys (value/reset-fields {:name  {:value "typed" :touched true}
+                                              :extra {:value 1 :touched true}}
+                                             {:name []}
+                                             {})))))
+  (testing "a form without fields"
+    (is (= {} (value/reset-fields {} {} {})))))
+
+(deftest a-reset-leaves-a-group-or-array-connected
+  (let [a-value (atom [{:title "A"}])]
+    (is (= {:items {:default-value nil :value a-value :error nil :touched true}}
+           (value/reset-fields {:items {:default-value nil :value a-value :error "Required" :touched true}}
+                               {:items []}
+                               {:items (fn [])})))))

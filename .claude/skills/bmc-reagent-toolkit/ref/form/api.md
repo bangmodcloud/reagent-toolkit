@@ -34,6 +34,7 @@ values, and reading one in render subscribes that component.
 | `(fields/get-field-display-error f k)` | The field's error once it is touched, else nil. |
 | `(fields/get-all-fields-errors f)` | A sequence of `{:field k :error message}`, touched or not. Skips an error of `false`. |
 | `(fields/get-form-display-error f)` | The submission error. Nil while submitting. |
+| `(fields/reset-form f)` | Takes the form, its groups and its arrays back to the initial values and clears all errors. Always returns nil. Does not cancel a submission in flight. **Needs a version later than 0.10.1.** See [reset.md](reset.md). |
 | `(fields/get-is-submitting f)` | `true` while a submission is in flight. Nil before the first one, `false` after. |
 | `(fields/change-field-value f k v)` | Stores `v`, marks the field touched and validates it. `k` needs no input. |
 | `(fields/touch f k)` | The first time it stores the display value and marks the field touched. It always validates. |
@@ -44,7 +45,7 @@ values, and reading one in render subscribes that component.
 | `(fields/handle-submit f (fn [values] result))` | A handler `(fn [event])`. The function returns one of those two results, or a core.async channel that delivers one. |
 
 Ignore what `change-field-value`, `touch`, `validate-field` and `deregister-fields` return.
-`fields/-init-form` and `fields/make-field-subscription` are internal.
+`fields/-init-form`, `fields/-set-nested-reset` and `fields/make-field-subscription` are internal.
 
 ## Options
 

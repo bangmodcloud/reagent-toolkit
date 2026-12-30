@@ -7,6 +7,19 @@ released at the same version number.
 
 ## [Unreleased]
 
+### Added
+
+- **form:** `(fields/reset-form f)` takes a form back to its initial values, for a "Clear" button
+  or after a successful submit. Until now an app had to change the component's `:key`. See
+  [Reset a form](docs/form.md#reset-a-form).
+  - It clears the values, the field errors and the submission error, in groups and arrays at any
+    depth. Fields stay registered with their validators.
+  - A `FieldArray` forgets which rows were removed and added. Removed initial rows come back in
+    their original order, and after a change of the source the rows match the new source.
+  - A submission in flight is not cancelled, and a second one cannot start before its result
+    arrives.
+  - It always returns nil, so it can be the last call of a promise given to `dispatch`.
+
 ### Changed
 
 - **docs:** the Claude skill is split into small guides. `SKILL.md` is now only an index, and

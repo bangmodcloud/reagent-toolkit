@@ -13,3 +13,16 @@
    `:default-value`."
   [{:keys [value default-value]} initial-value]
   (first-some value initial-value default-value))
+
+(defn reset-fields
+  "The `fields` of a form as nobody had touched them. Those in the map `registered` stay, as an
+   input that does not render again would not bring its field back. A name that only ever had a
+   value stored is gone, as it is not in a new form either. In the map `nested` are the groups
+   and arrays. Their value is live and stays connected, for they reset what is in it."
+  [fields registered nested]
+  (into {}
+        (for [[field-name field] fields
+              :when (contains? registered field-name)]
+          [field-name (if (contains? nested field-name)
+                        (assoc field :error nil)
+                        (assoc field :value nil :error nil :touched false))])))

@@ -77,7 +77,11 @@ it runs the body once.
   `create-form-submission` builds a new handler on every render.
 - The bindings do not run again when arguments change, so the body keeps the first `id`. Render
   the owner with a key: `^{:key id} [rename-form project]`.
-- A successful submit keeps the values, and there is no reset. To clear, change the `:key`.
+- A successful submit keeps the values. To clear them, call `(fields/reset-form f)` in the `.then`,
+  only on success, and still return the outcome: `(fn [result] (or (outcome result)
+  (fields/reset-form f)))`. It needs a version later than 0.10.1. Up to that one, change the `:key`.
+  With a plain map as `:initial-values` the reset shows the values from before the save. See
+  [reset.md](reset.md).
 
 ## Use the response
 

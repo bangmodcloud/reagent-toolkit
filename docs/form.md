@@ -6,7 +6,7 @@ put directly on an input.
 
 [Install `io.github.bangmodcloud/reagent-form`](../README.md#installation) ·
 [Submit to a server](#send-the-form-to-a-server) · [Nested fields](#group-related-fields) ·
-[API reference](#api-reference)
+[Reset a form](#reset-a-form) · [API reference](#api-reference)
 
 ## Quick start
 
@@ -261,7 +261,7 @@ error for the array is available from `(fields/get-field-display-error order :it
 
 On each render the array fills missing rows to match the number of initial entries.
 A growing reactive source can therefore add rows. Shrinking the source alone does
-not remove existing row forms.
+not remove existing row forms until you [reset the form](#reset-a-form).
 
 | `:element-removal-strategy` | What to do when the user removes a row |
 | --- | --- |
@@ -282,6 +282,85 @@ and `:items` is a vector. To remove an entry from that vector, use
 Update the local source before waiting for a server. If the old entry survives
 until the next render, the row can reappear. If you also shrink the source under
 `:both`, the next row can lose its initial value.
+
+## Reset a form
+
+`(fields/reset-form f)` takes a form back to its initial values. What was typed, the field
+errors and the submission error are gone. Fields keep their validators. It is available in
+versions after 0.10.1.
+
+Use it for a "Clear" button, and to empty a form after a successful submit.
+
+```clojure
+(defn feedback [send!]
+  (r/with-let [f      (form/create-form :feedback)
+               submit (form/create-form-submission f [_ values dispatch]
+                        (dispatch (.then (send! values)
+                                         (fn [error]
+                                           (or error (fields/reset-form f))))))]
+    [:form {:on-submit submit}
+     [input f :message "Message" "text"]
+     (when-let [error (fields/get-form-display-error f)]
+       [:p {:role "alert"} error])
+     [:button {:type "submit" :disabled (boolean (fields/get-is-submitting f))} "Send"]
+     [:button {:type "button" :on-click #(fields/reset-form f)} "Clear"]]))
+```
+
+Here `send!` returns a promise of `nil` or an error message, as `create-account!` does.
+`reset-form` always returns `nil`, so it can be the last call in a `.then`: the submission
+sees a success. Keep `:type "button"` on "Clear". Without it the button submits the form, and
+a button of type `"reset"` doesn't change the form state.
+
+A reset goes back to the **initial values, not to blank**. A field shows its current initial
+value, else its `:default-value`. A value stored with `change-field-value` under a name that
+no input registered is dropped.
+
+Groups and arrays are reset too, at any depth. In an array, removed initial rows come back in
+their original order, added rows disappear and edits are undone. The rows are new forms, so a
+view that keys them by form, as above, mounts them again. You can also reset a single group or
+row by passing its own form.
+
+### Reset after saving a record
+
+To keep what was just saved, put the initial values in a Reagent atom. **Update the source
+first, then reset.** The rows then match the new source exactly.
+
+```clojure
+(defn edit-order [order save!]
+  (r/with-let [source (r/atom order)
+               f      (form/create-form :edit-order {:initial-values source})
+               submit (form/create-form-submission f [_ values dispatch]
+                        (dispatch (.then (save! values)
+                                         (fn [error]
+                                           (or error
+                                               (do (swap! source merge values)
+                                                   (fields/reset-form f)))))))]
+    [:form {:on-submit submit}
+     [items f]
+     [:button {:type "submit"} "Save"]
+     [:button {:type "button" :on-click #(fields/reset-form f)} "Undo changes"]]))
+```
+
+With a plain map as `:initial-values`, a reset after the save would show the old record again.
+Under `:element-only` your source already lacks the rows you removed from it, so the array
+returns to what the source holds now.
+
+### What a reset leaves alone
+
+- **A submission in flight.** It isn't cancelled, and `get-is-submitting` stays true until the
+  result arrives, so a reset can't cause a double submit. If that submission fails, its error
+  shows on the form you have just reset.
+- **Registration.** Fields that are off screen stay registered and submit their initial values,
+  and so do the rows of a hidden array. If a choice shows a field and the reset hides it again,
+  call `(fields/deregister-fields f k)` before the reset. Otherwise its validators can still
+  block the submit.
+- **What the form does not hold.** A chosen file stays in `<input type="file">`, a `:select`
+  without an initial value or a default keeps showing the last choice, and unfinished text can
+  stay in a number input. The form submits its own value, not what is on screen. Local
+  component state stays as well.
+
+For what the form does not hold, change the component's `:key` instead. That mounts a new
+form. Do the same to switch to another record.
 
 ## API reference
 
@@ -308,6 +387,7 @@ and take the form `f` first. Getters return values you can use directly in a vie
 | `(validate-all-fields f)` | Touches and validates all fields. Returns the first error or `nil`. Useful before advancing a wizard. |
 | `(get-is-submitting f)` | Truthy during submission. |
 | `(get-form-display-error f)` | Submission error, hidden while submitting. |
+| `(reset-form f)` | Returns the form to its initial values, with its groups and arrays, and clears all errors. Always returns `nil`. Doesn't cancel a submission in flight. |
 
 ### Lower-level submission handlers
 

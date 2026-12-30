@@ -25,6 +25,7 @@ making its change. In an app that stays below it, the old behavior still applies
 | 0.9.1 | Forms skipped `false` as if it were nil. See below. |
 | 0.10.0 | `reagent-datatable` did not exist. |
 | 0.10.1 | `reagent-datatable` counted pages from 0. See below. |
+| The release after 0.10.1 | `fields/reset-form` did not exist. A form is cleared by changing the component's `:key`. |
 
 When the app stays on its version, let that version's source decide. Each jar contains it, under
 `~/.m2/repository/io/github/bangmodcloud/<artifact>/<version>/`.

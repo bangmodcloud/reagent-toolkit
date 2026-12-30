@@ -22,7 +22,8 @@
                       (let [error (api/validate-all-fields field-group-form)]
                         error))
           _ (api/register-field form name {:validators [validator]})
-          _ (api/change-field-value form name a-value)]
+          _ (api/change-field-value form name a-value)
+          _ (api/-set-nested-reset form name #(api/reset-form field-group-form))]
       (fn [_ render]
         (let []
           [:<>

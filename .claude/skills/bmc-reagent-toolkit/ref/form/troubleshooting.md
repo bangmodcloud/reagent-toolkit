@@ -32,7 +32,11 @@ varies.
 | The form error contains `unrecognized request format` | The write endpoint has no `:request-format`. A DELETE needs one too. | [submission.md](submission.md) |
 | A write that worked is reported as "Request failed." | The server answered 200, 201 or 202 with an empty body under `:response-format :json`. Answer 204 or declare `:text`. | [submission.md](submission.md) |
 | The form sends the previous record's ID | `with-let` bindings do not run again when arguments change. Key the owner by the ID. | [submission.md](submission.md) |
-| The form still holds the values after a successful submit | There is no reset. Mount a new instance by changing the `:key`. | [basic-form.md](basic-form.md) |
+| The form still holds the values after a successful submit | That is the default. Call `(fields/reset-form f)` on success, or in 0.10.1 and older mount a new instance by changing the `:key`. | [reset.md](reset.md) |
+| `Use of undeclared Var bangmod.form.api/reset-form` | The app runs version 0.10.1 or older. Upgrade, or change the component's `:key` instead. | [reset.md](reset.md) |
+| After a save and a reset the form shows the old record, or the old rows | `:initial-values` is a plain map, or the source was updated after the reset. Use an `r/atom`, update it, then reset. | [reset.md](reset.md) |
+| After a reset the submit does nothing | A choice had shown a required field, and the reset hid it again while it stays registered. Call `fields/deregister-fields` before the reset. | [reset.md](reset.md) |
+| After a reset a file input or a select still shows the last choice | The form does not hold it. Give the select a `:default-value`. For a file, change the `:key` instead of resetting. | [reset.md](reset.md) |
 | `Form with id=<id> not found.` | `form/get-form`, or a group or array with a keyword `:form`, ran before `form/create-form` for that ID, or the ID is misspelled. | [api.md](api.md) |
 | Values from another instance appear | Two mounted forms share an ID and code uses `form/get-form`. Give each its own ID. | [basic-form.md](basic-form.md) |
 | `initial-values must be a map or something derefable (reagent atom/reaction/cursor, plain atom), got: <value>` | `:initial-values` got a vector, a string or another value. Pass a map or a Reagent atom holding one. | [basic-form.md](basic-form.md) |

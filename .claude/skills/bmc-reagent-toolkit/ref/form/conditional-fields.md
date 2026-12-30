@@ -42,6 +42,9 @@ hides inputs, or when one form is filled in over several steps.
 - Deregister in the handler that hides the field. `(fields/deregister-fields f k)` drops the
   field, its value, its error and its validators. It also takes a collection of names.
 - Showing the field again registers it again, empty or with its initial value.
+- `(fields/reset-form f)` unticks the box without running this handler, so `:tax-id` stays
+  registered and blocks the submit. Deregister it first: `(do (fields/deregister-fields f :tax-id)
+  (fields/reset-form f))`. It needs a version later than 0.10.1. See [reset.md](reset.md).
 - With the box unticked the body gets `{:email "…" :company? false}`, with no `:tax-id` key.
 - A hidden `form/FieldGroup` or `form/FieldArray` stays in the payload the same way. Deregister
   its name on the parent: `(fields/deregister-fields f :billing)`.

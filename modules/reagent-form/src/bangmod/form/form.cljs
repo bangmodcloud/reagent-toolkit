@@ -10,7 +10,7 @@
   ;; Anything derefable counts: reagent Reaction/RAtom/RCursor, plain cljs atoms, delays.
   (satisfies? IDeref subject))
 
-(deftype ReagentForm [a-fields ^:mutable all-validators a-form a-initial-values ^:mutable subscription]
+(deftype ReagentForm [a-fields ^:mutable all-validators ^:mutable nested-resets a-form a-initial-values ^:mutable subscription]
   IForm
   (get-form-values [this]
     (into {} (for [[k v] @a-fields]
@@ -76,6 +76,7 @@
   (deregister-fields [this field-name-list]
     (let [names (if (coll? field-name-list) field-name-list [field-name-list])]
       (set! all-validators (apply dissoc all-validators names))
+      (set! nested-resets (apply dissoc nested-resets names))
       (swap! a-fields (fn [fields] (apply dissoc fields names)))))
   (change-field-value [this field-name field-value]
     (swap! a-fields (fn [fields]
@@ -107,6 +108,17 @@
   (-init-form [this]
     (set! subscription (assoc-in subscription [:form :display-error] (ra/make-reaction #(when-not (get-in @a-form [:is-submitting])
                                                                                           (get-in @a-form [:error]))))))
+  (-set-nested-reset [this field-name reset-fn]
+    (set! nested-resets (assoc nested-resets field-name reset-fn)))
+  (reset-form [this]
+    ;; One swap!, so that whatever follows the values sees one change.
+    (swap! a-fields form-value/reset-fields all-validators nested-resets)
+    ;; :is-submitting stays: the request is still out, and a second one must not start.
+    (swap! a-form assoc :error nil)
+    (doseq [reset-nested (vals nested-resets)]
+      (reset-nested))
+    ;; Often the last call in a `.then` whose value goes to `dispatch`, where nil is success.
+    nil)
   (get-initial-values [this]
     @a-initial-values)
   (get-form-display-error [this]
@@ -189,11 +201,11 @@
 
 (defn create-form
   ([form-id {:keys [initial-values]}]
-   (let [form (->ReagentForm (r/atom {}) {} (r/atom {}) (coerce-initial-values initial-values) {})]
+   (let [form (->ReagentForm (r/atom {}) {} {} (r/atom {}) (coerce-initial-values initial-values) {})]
      (api/-init-form form)
      (swap! forms (fn [v] (assoc-in v [form-id] form)))
      (get-form form-id)))
   ([{:keys [initial-values]}]
-   (let [form (->ReagentForm (r/atom {}) {} (r/atom {}) (coerce-initial-values initial-values) {})]
+   (let [form (->ReagentForm (r/atom {}) {} {} (r/atom {}) (coerce-initial-values initial-values) {})]
      (api/-init-form form)
      form)))

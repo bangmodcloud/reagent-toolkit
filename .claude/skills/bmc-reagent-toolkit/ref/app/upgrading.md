@@ -3,7 +3,7 @@
 Aliases: `http` = `bangmod.http-api.core`, `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `router` = `bangmod.router.core`, `dtable` = `bangmod.datatable.core`.
 
 What changed between versions, and what still applies in an app that stays on an older one. Read
-it when the project's `deps.edn` names a version other than 0.10.1, or when you move an app up.
+it when the project's `deps.edn` names a version other than 0.11.0, or when you move an app up.
 The four libraries share one version number.
 
 ## What each version changed
@@ -25,7 +25,7 @@ making its change. In an app that stays below it, the old behavior still applies
 | 0.9.1 | Forms skipped `false` as if it were nil. See below. |
 | 0.10.0 | `reagent-datatable` did not exist. |
 | 0.10.1 | `reagent-datatable` counted pages from 0. See below. |
-| The release after 0.10.1 | `form-api/reset-form` did not exist. A form is cleared by changing the component's `:key`. |
+| 0.11.0 | `form-api/reset-form` did not exist. A form is cleared by changing the component's `:key`. |
 
 When the app stays on its version, let that version's source decide. Each jar contains it, under
 `~/.m2/repository/io/github/bangmodcloud/<artifact>/<version>/`.

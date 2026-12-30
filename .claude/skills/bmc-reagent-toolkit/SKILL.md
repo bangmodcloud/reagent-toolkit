@@ -20,8 +20,7 @@ miss.
 - The `api.md` files and the lists of error texts are for looking something up. Read the task
   file first. It does not need them.
 
-The files describe version 0.10.1, and where they say so, what a later version adds. Paths are
-relative to this file.
+The files describe version 0.11.0. Paths are relative to this file.
 
 ## Start here
 

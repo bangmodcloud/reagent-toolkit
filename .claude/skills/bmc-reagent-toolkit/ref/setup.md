@@ -9,10 +9,10 @@ when you add one of the libraries, and before the first change in an app that al
 ## Dependencies
 
 ```edn
-{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.10.1"}
-        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.10.1"}
-        io.github.bangmodcloud/reagent-router    {:mvn/version "0.10.1"}
-        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.1"}}}
+{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.11.0"}
+        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.11.0"}
+        io.github.bangmodcloud/reagent-router    {:mvn/version "0.11.0"}
+        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.11.0"}}}
 ```
 
 The four libraries are on Clojars, share one version number, and none depends on another. Add only
@@ -107,7 +107,7 @@ Put this in `.clj-kondo/config.edn`:
 - Before writing code, check the version in the project's `deps.edn`, the aliases it uses and
   what is already registered. Preserve its endpoint names, payloads, route keys and auth
   conventions.
-- If the version is not 0.10.1, let that version's source decide. Each jar contains its source
+- If the version is not 0.11.0, let that version's source decide. Each jar contains its source
   under `bangmod/`:
 
 ```text

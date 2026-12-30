@@ -79,8 +79,8 @@ it runs the body once.
   the owner with a key: `^{:key id} [rename-form project]`.
 - A successful submit keeps the values. To clear them, call `(form-api/reset-form f)` in the
   `.then`, only on success, and still return the outcome:
-  `(fn [result] (or (outcome result) (form-api/reset-form f)))`. It needs a version later than
-  0.10.1. Up to that one, change the `:key`. With a plain map as `:initial-values` the reset shows
+  `(fn [result] (or (outcome result) (form-api/reset-form f)))`. It needs 0.11.0 or
+  later. Before 0.11.0, change the `:key`. With a plain map as `:initial-values` the reset shows
   the values from before the save. See [reset.md](reset.md).
 
 ## Use the response

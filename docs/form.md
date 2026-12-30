@@ -286,8 +286,8 @@ until the next render, the row can reappear. If you also shrink the source under
 ## Reset a form
 
 `(form-api/reset-form f)` takes a form back to its initial values. What was typed, the field
-errors and the submission error are gone. Fields keep their validators. It is available in
-versions after 0.10.1.
+errors and the submission error are gone. Fields keep their validators. It is available
+from 0.11.0 on.
 
 Use it for a "Clear" button, and to empty a form after a successful submit.
 

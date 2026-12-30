@@ -1,6 +1,7 @@
 (ns bangmod.datatable.page
-  "What a table shows of its rows, and what its page buttons allow. Pages are 0-based. Kept
-   free of reagent so it can be unit-tested under `:node-test`.
+  "What a table shows of its rows, and what its page buttons allow. Pages are counted from 1,
+   the positions of rows from 0. Kept free of reagent so it can be unit-tested under
+   `:node-test`.
 
    A view is what a table derefs to, `:rows`, `:page`, `:page-size` and `:has-next?`, with
      :first-index - the position of the first of the rows in the whole list
@@ -8,10 +9,27 @@
      :visible?    - whether there is any other page to go to, so that buttons are needed
    and, only while the number of records is known,
      :total       - that number
-     :page-count  - how many pages there are, 0 without any rows")
+     :page-count  - how many pages there are, 0 without any rows"
+  (:require [bangmod.datatable.check :refer [check]]))
+
+(defn check-size [x]
+  (check (and (integer? x) (pos? x)) "a page size that is a positive integer" x))
+
+(defn start
+  "The pagination to start with, from the options of `create-pagination`."
+  [{:keys [page page-size]}]
+  {:page      (let [page (if (nil? page) 1 page)]
+                (check (and (integer? page) (pos? page))
+                       "a page that is a positive integer (pages are counted from 1)" page))
+   :page-size (check-size (if (nil? page-size) 10 page-size))})
 
 (defn- count-pages [n page-size]
   (quot (+ n (dec page-size)) page-size))
+
+(defn- first-index
+  "The position in the whole list of the first row of a page."
+  [{:keys [page page-size]}]
+  (* (dec page) page-size))
 
 (defn view
   "One page of `rows`, a vector of all there are. The page is clamped here, on every read, and
@@ -23,8 +41,8 @@
   ([rows pagination] (view rows pagination nil))
   ([rows {:keys [page page-size]} total]
    (let [row-count (count rows)
-         page      (min page (quot (max 0 (dec row-count)) page-size))
-         start     (* page page-size)
+         page      (min page (max 1 (count-pages row-count page-size)))
+         start     (first-index {:page page :page-size page-size})
          end       (min row-count (+ start page-size))
          has-next? (< end row-count)]
      (cond-> {:rows        (subvec rows start end)
@@ -33,7 +51,7 @@
               :has-next?   has-next?
               :first-index start
               :loading?    false
-              :visible?    (or (pos? page) has-next?)}
+              :visible?    (or (< 1 page) has-next?)}
        (some? total) (assoc :total total :page-count (count-pages row-count page-size))))))
 
 (defn server-view
@@ -52,21 +70,21 @@
              :page        (:page wanted)
              :page-size   (:page-size wanted)
              :has-next?   (if page-count
-                            (< (inc (:page wanted)) page-count)
+                            (< (:page wanted) page-count)
                             (and full? (not loading?)))
-             :first-index (* (:page shown 0) (:page-size shown 0))
+             :first-index (if shown (first-index shown) 0)
              :loading?    loading?
              ;; The page shown counts too: buttons that went away while a page loads would take
              ;; the keyboard focus with them.
              :visible?    (or (if page-count (< 1 page-count) full?)
-                              (pos? (:page wanted))
-                              (pos? (:page shown 0)))}
+                              (< 1 (:page wanted))
+                              (< 1 (:page shown 1)))}
       page-count (assoc :total total :page-count page-count))))
 
 (defn- last-known
   "The last page, or without a number of pages the one in `view`, as nobody knows of a later one."
   [{:keys [page page-count]}]
-  (if page-count (max 0 (dec page-count)) page))
+  (if page-count (max 1 page-count) page))
 
 (defn reachable?
   "Whether there is a page `n` to go to. The one after the current page is, if there is a next one."
@@ -78,7 +96,7 @@
   "The page that the button Previous goes to. From a page past the end it is the last one, if
    the number of pages is known."
   [view]
-  (max 0 (min (dec (:page view)) (last-known view))))
+  (max 1 (min (dec (:page view)) (last-known view))))
 
 (defn waiting?
   "Whether it will only be known when the page has loaded if there is a next one."
@@ -89,7 +107,7 @@
   "The page `n` pages on from the one in `view`, or the last known or the first one."
   [view n]
   (let [end (last-known view)]
-    (-> (min (:page view) end) (+ n) (min end) (max 0))))
+    (-> (min (:page view) end) (+ n) (min end) (max 1))))
 
 (defn buttons
   "The pages to show a button for. With a number of pages they are five around the one in `view`,
@@ -99,14 +117,14 @@
   [{:keys [page page-count has-next?] :as view}]
   (let [end  (cond-> (last-known view)
                (and (nil? page-count) (or has-next? (waiting? view))) inc)
-        from (max 0 (if page-count (min (- page 2) (- end 4)) (- page 3)))
+        from (max 1 (if page-count (min (- page 2) (- end 4)) (- page 3)))
         to   (if page-count (min end (+ from 4)) end)]
-    (vec (concat (if (< 2 from) [0 :back] (range from))
+    (vec (concat (if (< 3 from) [1 :back] (range 1 from))
                  (range from (inc to))
                  (if (< 2 (- end to)) [:forward end] (range (inc to) (inc end)))))))
 
 (defn resize
   "The pagination with a new page size, on the page that holds the first row of this one."
-  [{:keys [page page-size]} new-size]
-  {:page      (quot (* page page-size) new-size)
+  [pagination new-size]
+  {:page      (inc (quot (first-index pagination) new-size))
    :page-size new-size})

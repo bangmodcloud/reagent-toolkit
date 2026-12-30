@@ -148,7 +148,7 @@ Filter the rows before they reach the table, in a reaction. This one uses
 
 Go to the last page and type a filter that leaves fewer pages. You see the last page
 that still exists. Clear the filter and you are back where you were. To start from the
-first page instead, call `(dtable/set-page! table 0)` when the filter changes.
+first page instead, call `(dtable/set-page! table 1)` when the filter changes.
 
 `r/reaction` is the short form of `make-reaction`, which lives in `reagent.ratom`.
 `get-field-display-value` is in `bangmod.form.api`.
@@ -203,8 +203,8 @@ holds the first row now on screen.
      ^{:key n} [:option {:value n} n])])
 ```
 
-A `:select` gives you a string, so parse it. **Pages are counted from 0** in the whole
-API. Only the page buttons show them from 1.
+A `:select` gives you a string, so parse it. **Pages are counted from 1**, in the API as on
+the buttons.
 
 ### Page buttons
 
@@ -231,7 +231,7 @@ a paged query.
 ## Load pages from the server
 
 When a list is too long to load at once, let the server send only the rows of one page.
-Suppose `GET /api/user-search?email-start-with=a&page=0&page-size=10` returns a JSON array
+Suppose `GET /api/user-search?email-start-with=a&page=1&page-size=10` returns a JSON array
 with at most ten users. The server never sends a count, so it never has to run one.
 
 ```clojure
@@ -246,7 +246,7 @@ with at most ten users. The server never sends a count, so it never has to run o
   {:page {:method :get :uri "/user-search"}})
 
 (defn server-users []
-  (r/with-let [pagination  (dtable/create-pagination {:page 0 :page-size 10})
+  (r/with-let [pagination  (dtable/create-pagination {:page 1 :page-size 10})
                filter-form (form/create-form :user-search-filter)
                form-data   (r/reaction {:email-start-with
                                         (fields/get-field-display-value filter-form :email)})
@@ -302,12 +302,14 @@ reads them, and `create` takes both.
 dereference. It does not see what the function itself reads, so pass everything the
 request depends on. Arguments are compared with `=`, and equal ones send nothing.
 
-`@pagination` is `{:page 0 :page-size 10}`, so the example merges it into `:params`. If
-your server uses other names, build the map yourself. Add this to `example.server-users`.
+`@pagination` is `{:page 1 :page-size 10}`, so the example merges it into `:params`. If
+your server counts pages from 0, send it `(dec (:page @pagination))`.
+
+If it uses other names, build the map yourself. Add this to `example.server-users`.
 
 ```clojure
 (defn offset-and-limit [{:keys [page page-size]}]
-  {:offset (* page page-size) :limit page-size})
+  {:offset (* (dec page) page-size) :limit page-size})
 ```
 
 Then the call takes `{:params (merge @form-data (offset-and-limit @pagination))}`.
@@ -388,18 +390,18 @@ the JSON that Spring Data sends for a [`PagedModel`](https://docs.spring.io/spri
 }
 ```
 
-Spring reads the page from the parameters `page` and `size`. Add this to
-`example.server-users`.
+Spring reads the page from the parameters `page` and `size`. It counts pages from 0, so the
+call sends one less than the table's page. Add this to `example.server-users`.
 
 ```clojure
 (http/defapi :people {:base-url "/api"}
   {:page {:method :get :uri "/people"}})
 
 (defn people []
-  (r/with-let [pagination (dtable/create-pagination {:page 0 :page-size 10})
+  (r/with-let [pagination (dtable/create-pagination {:page 1 :page-size 10})
                people     (dtable/serverside-data
                             (http/execute :people :page
-                                          {:params {:page (:page @pagination)
+                                          {:params {:page (dec (:page @pagination))
                                                     :size (:page-size @pagination)}}))
                table      (dtable/create
                             {:data          people
@@ -431,11 +433,13 @@ If your server sends another shape, change the two functions.
 ## Use another pagination component
 
 `(:page @table)` is the current page, and `set-page!` takes the page the user picks, so you
-can use any other component. Most of them also need the number of pages. `@table` has it as
-`:page-count` when you pass a [`:total-fetcher`](#show-the-number-of-records).
+can use any other component. One that counts pages from 1 needs no conversion. Most
+components also need the number of pages. `@table` has it as `:page-count` when you pass a
+[`:total-fetcher`](#show-the-number-of-records).
 
 This example uses [react-paginate](https://github.com/AdeleD/react-paginate) and the
-endpoint from the quick start.
+endpoint from the quick start. react-paginate counts pages from 0, hence the `dec` and the
+`inc`.
 
 ```sh
 npm install react-paginate
@@ -454,8 +458,8 @@ npm install react-paginate
     (when (and page-count (< 1 page-count))
       [:> ReactPaginate
        {:page-count               page-count
-        :force-page               page
-        :on-page-change           #(dtable/set-page! table (.-selected ^js %))
+        :force-page               (dec page)
+        :on-page-change           #(dtable/set-page! table (inc (.-selected ^js %)))
         :page-range-displayed     5
         :margin-pages-displayed   1
         :break-label              "…"
@@ -488,12 +492,9 @@ npm install react-paginate
 - Keep the `$default` in the `:require`. Without it React reports an invalid element type.
 - `:force-page` keeps the buttons in step when a filter or `set-page!` changes the page.
 - Keep the `when`. react-paginate warns when `:force-page` is past the last page, and with
-  no rows even page 0 is. A page from the server can be past the end too, so pass
-  `(min page (dec page-count))` there.
+  no rows even the first page is. A page from the server can be past the end too, so pass
+  `(dec (min page page-count))` there.
 - The class names are the ones Bootstrap 5 styles.
-
-react-paginate counts pages from 0, as the table does, so nothing needs converting. A
-component that counts from 1 needs `(inc page)` going in and `(dec n)` coming out.
 
 ## API reference
 
@@ -521,7 +522,7 @@ Dereference a table to read it. A component that does so updates when any of the
 | Key | What it holds |
 | --- | --- |
 | `:rows` | A vector of the rows on the current page. While a page loads from the server, the rows that were there before. |
-| `:page` | The current page, counted from 0. While a page loads from the server, the page being loaded. |
+| `:page` | The current page, counted from 1. While a page loads from the server, the page being loaded. |
 | `:page-size` | The rows per page. |
 | `:has-next?` | Whether there is a next page. With pages from the server and no known total, `true` when the page came back full and `false` while one loads. |
 | `:total` | The number of records. Only there while it is known, which takes a [`:total-fetcher`](#show-the-number-of-records). |
@@ -529,12 +530,12 @@ Dereference a table to read it. A component that does so updates when any of the
 
 ### `create-pagination`
 
-`(dtable/create-pagination {:page 0 :page-size 10})` returns a pagination. Dereference it
-for `{:page 0 :page-size 10}` as it is now.
+`(dtable/create-pagination {:page 1 :page-size 10})` returns a pagination. Dereference it
+for `{:page 1 :page-size 10}` as it is now.
 
 | Option | Required | Default | What it takes |
 | --- | --- | --- | --- |
-| `:page` | No | `0` | The page to start on, an integer from 0. |
+| `:page` | No | `1` | The page to start on, an integer from 1. |
 | `:page-size` | No | `10` | Rows per page, a positive integer. |
 
 `nil` gives the default. Anything else throws.
@@ -594,7 +595,7 @@ return `nil`.
 | Option | Required | Default | What it takes |
 | --- | --- | --- | --- |
 | `table` | Yes | | What `create` returned. |
-| `n` for `set-page!` | Yes | | The page, an integer counted from 0. Below 0 shows the first page. Past the end shows the last page of a loaded list, and an empty page from a server. |
+| `n` for `set-page!` | Yes | | The page, an integer counted from 1. Below 1 shows page 1. Past the end shows the last page of a loaded list, and an empty page from a server. |
 | `n` for `set-page-size!` | Yes | | A positive integer. |
 
 Any other `n` throws, including `nil` and a number in a string.

@@ -95,7 +95,7 @@
       (look! parts)
       ;; The page the user was on means nothing in another list, and may not exist there.
       (when (and pagination (:filtered? @a-log))
-        (move! pagination #(assoc % :page 0)))
+        (move! pagination #(assoc % :page 1)))
       (when (calls/due? @a-log)
         (let [args   @a-args
               state  (some-> pagination deref)

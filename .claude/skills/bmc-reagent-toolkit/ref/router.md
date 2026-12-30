@@ -1,6 +1,6 @@
 # Router reference
 
-`bangmod.router.core` as `router` and `bangmod.router.views` as `views`, version 0.10.0. bidi
+`bangmod.router.core` as `router` and `bangmod.router.views` as `views`, version 0.10.1. bidi
 matches paths and pushy drives browser history. A basic table and `init!` are in
 [SKILL.md](../SKILL.md#routes-and-startup).
 

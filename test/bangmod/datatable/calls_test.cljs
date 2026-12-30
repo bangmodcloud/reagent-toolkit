@@ -17,9 +17,9 @@
   (is (not (:filtered? (log-of "a" 3)))))
 
 (deftest a-page-change-is-due
-  (let [log (-> (log-of "a" 0)
-                (calls/look (args "a" 0) (at 0))
-                (calls/look (args "a" 1) (at 1)))]
+  (let [log (-> (log-of "a" 1)
+                (calls/look (args "a" 1) (at 1))
+                (calls/look (args "a" 2) (at 2)))]
     (is (calls/due? log))
     (is (not (:filtered? log)))))
 

@@ -54,7 +54,7 @@
   "Data for `create` that the server cuts into pages. `call` is a function call that loads one
    page and returns something to deref, as `bangmod.http-api.core/execute` does:
 
-     (r/with-let [pagination (dtable/create-pagination {:page 0 :page-size 10})
+     (r/with-let [pagination (dtable/create-pagination {:page 1 :page-size 10})
                   users      (dtable/serverside-data
                                (http/execute :users :all {:params @pagination}))
                   table      (dtable/create {:data        users

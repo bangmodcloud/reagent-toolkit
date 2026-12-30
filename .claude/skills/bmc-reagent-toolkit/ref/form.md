@@ -1,6 +1,6 @@
 # Form reference
 
-`bangmod.form.core` as `form` and `bangmod.form.api` as `fields`, version 0.10.0. Examples use
+`bangmod.form.core` as `form` and `bangmod.form.api` as `fields`, version 0.10.1. Examples use
 `request`, `outcome`, `required`, `text-field`, `submit-area` and `rename-form` from
 [SKILL.md](../SKILL.md#form-that-sends-a-command).
 

@@ -9,7 +9,7 @@ released at the same version number.
 
 ### Added
 
-- **form:** `(fields/reset-form f)` takes a form back to its initial values, for a "Clear" button
+- **form:** `(form-api/reset-form f)` takes a form back to its initial values, for a "Clear" button
   or after a successful submit. Until now an app had to change the component's `:key`. See
   [Reset a form](docs/form.md#reset-a-form).
   - It clears the values, the field errors and the submission error, in groups and arrays at any

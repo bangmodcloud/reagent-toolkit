@@ -1,6 +1,6 @@
 # Hidden fields and wizards
 
-Aliases: `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `r` = `reagent.core`.
+Aliases: `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `r` = `reagent.core`.
 Uses: `required`, `text-field` and `submit-area` from [basic-form.md](basic-form.md).
 
 A field stays registered after its input leaves the screen. Read this when a choice shows or
@@ -14,16 +14,16 @@ hides inputs, or when one form is filled in over several steps.
 (defn buyer-fields [f]
   [:<>
    [:label
-    [:input (fields/register-field f :company?
+    [:input (form-api/register-field f :company?
               {:type "checkbox"
                :default-value false
-               :checked (boolean (fields/get-field-display-value f :company?))
+               :checked (boolean (form-api/get-field-display-value f :company?))
                :on-change (fn [e]
                             (let [on? (.. e -target -checked)]
-                              (fields/change-field-value f :company? on?)
-                              (when-not on? (fields/deregister-fields f :tax-id))))})]
+                              (form-api/change-field-value f :company? on?)
+                              (when-not on? (form-api/deregister-fields f :tax-id))))})]
     "Buying for a company"]
-   (when (fields/get-field-display-value f :company?)
+   (when (form-api/get-field-display-value f :company?)
      [text-field f :tax-id {:id "tax-id" :label "Tax ID" :validators [required]}])])
 
 (defn checkout-form [place-order!]
@@ -39,15 +39,16 @@ hides inputs, or when one form is filled in over several steps.
 - **Unmounting an input does not unregister it.** Without the `deregister-fields` call, a hidden
   required field still blocks the submit, with its error out of sight, and a hidden value is
   still sent.
-- Deregister in the handler that hides the field. `(fields/deregister-fields f k)` drops the
+- Deregister in the handler that hides the field. `(form-api/deregister-fields f k)` drops the
   field, its value, its error and its validators. It also takes a collection of names.
 - Showing the field again registers it again, empty or with its initial value.
-- `(fields/reset-form f)` unticks the box without running this handler, so `:tax-id` stays
-  registered and blocks the submit. Deregister it first: `(do (fields/deregister-fields f :tax-id)
-  (fields/reset-form f))`. It needs a version later than 0.10.1. See [reset.md](reset.md).
+- `(form-api/reset-form f)` unticks the box without running this handler, so `:tax-id` stays
+  registered and blocks the submit. Deregister it first:
+  `(do (form-api/deregister-fields f :tax-id) (form-api/reset-form f))`. It needs a version later
+  than 0.10.1. See [reset.md](reset.md).
 - With the box unticked the body gets `{:email "…" :company? false}`, with no `:tax-id` key.
 - A hidden `form/FieldGroup` or `form/FieldArray` stays in the payload the same way. Deregister
-  its name on the parent: `(fields/deregister-fields f :billing)`.
+  its name on the parent: `(form-api/deregister-fields f :billing)`.
 
 ## A wizard
 
@@ -58,8 +59,8 @@ screen. `create-account!` returns nil, an error string, or a promise of either.
 (defn step-error
   "Touches the named fields, so that their errors show. Returns the first error or nil."
   [f ks]
-  (doseq [k ks] (fields/touch f k))
-  (some #(fields/get-field-display-error f %) ks))
+  (doseq [k ks] (form-api/touch f k))
+  (some #(form-api/get-field-display-error f %) ks))
 
 (defn signup-wizard [create-account!]
   (r/with-let [f       (form/create-form :signup-wizard)
@@ -80,7 +81,7 @@ screen. `create-account!` returns nil, an error string, or a promise of either.
 ```
 
 - Check a step with `step-error`, which looks only at that step's fields.
-  `(fields/validate-all-fields f)` touches and validates **every field registered so far**,
+  `(form-api/validate-all-fields f)` touches and validates **every field registered so far**,
   also those of a later step the user came back from. Their errors then block "Next" while
   their inputs are off screen. Use it only where the user cannot go back, and continue on nil.
 - Pass `step-error` only fields that are on screen. `touch`, `validate-field` and
@@ -89,7 +90,7 @@ screen. `create-account!` returns nil, an error string, or a promise of either.
 - Give the handler from `create-form-submission` to the last step only. A submit checks only the
   fields registered so far, so on an earlier step it would send a form without the later fields.
 - The final submit validates the fields of every step. If it does nothing, look in
-  `(fields/get-all-fields-errors f)` for a field on another step.
+  `(form-api/get-all-fields-errors f)` for a field on another step.
 - Validators return nil or an error string. For a validator that returns `false`, `step-error`
   and `validate-all-fields` give nil and `get-all-fields-errors` leaves the field out, although
   the submit stays blocked.
@@ -101,8 +102,8 @@ screen. `create-account!` returns nil, an error string, or a promise of either.
 - `create-form` and `create-form-submission` are `r/with-let` bindings. In the render body
   `create-form` makes a new empty form on every render, so each step or toggle starts empty.
 - **`get-field-display-value`, `get-field-display-error` and the other getters live in
-  `bangmod.form.api` (`fields`)**, not in `bangmod.form.core`. They return plain values, so do
-  not deref them.
+  `bangmod.form.api` (`form-api`)**, not in `bangmod.form.core` (`form`). They return plain
+  values, so do not deref them.
 - Keep the `boolean` on `:checked`. On the first render the getter gives nil, because
   `register-field` has not stored the default yet.
 

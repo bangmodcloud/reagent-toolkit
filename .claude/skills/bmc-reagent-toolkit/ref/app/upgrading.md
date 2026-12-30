@@ -1,6 +1,6 @@
 # Upgrade from an older version
 
-Aliases: `http` = `bangmod.http-api.core`, `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `router` = `bangmod.router.core`, `dtable` = `bangmod.datatable.core`.
+Aliases: `http` = `bangmod.http-api.core`, `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `router` = `bangmod.router.core`, `dtable` = `bangmod.datatable.core`.
 
 What changed between versions, and what still applies in an app that stays on an older one. Read
 it when the project's `deps.edn` names a version other than 0.10.1, or when you move an app up.
@@ -13,9 +13,9 @@ making its change. In an app that stays below it, the old behavior still applies
 
 | Before | Change |
 | --- | --- |
-| 0.2.0 | Route tables written as a vector of pairs were compiled wrongly. `fields/get-form-display-error` returned a reaction to deref. A failed request wiped the last good `:data`. The SSE `:events` option did not exist. |
+| 0.2.0 | Route tables written as a vector of pairs were compiled wrongly. `form-api/get-form-display-error` returned a reaction to deref. A failed request wiped the last good `:data`. The SSE `:events` option did not exist. |
 | 0.3.0 | `http/execute` returned a channel and `http/raw-execute` did not exist. Replace takes on `execute` with `raw-execute`. A stream was opened with `http/subscribe` only, and its handle could not be dereferenced. |
-| 0.4.0 | `form/make-api` was removed. Use `fields/*` functions with the form first, and `form/create-form-submission` for the handler. The macro, `fields/start-submission`, `form/get-form` and `http/set-auth-token-injector!` did not exist. |
+| 0.4.0 | `form/make-api` was removed. Use `form-api/*` functions with the form first, and `form/create-form-submission` for the handler. The macro, `form-api/start-submission`, `form/get-form` and `http/set-auth-token-injector!` did not exist. |
 | 0.5.0 | The `:body` option and `http/set-unauthorized-handler!` did not exist. |
 | 0.5.1 | The modules bring Reagent 2. A project pinned to Reagent 1 moves up. |
 | 0.6.0 | Streams authenticate with the `Authorization` header, not `?access_token=`. Update the server and CORS. A stream did not tell a 401 from a lost connection, and `:on-error` always got `"connection lost"`. |
@@ -25,7 +25,7 @@ making its change. In an app that stays below it, the old behavior still applies
 | 0.9.1 | Forms skipped `false` as if it were nil. See below. |
 | 0.10.0 | `reagent-datatable` did not exist. |
 | 0.10.1 | `reagent-datatable` counted pages from 0. See below. |
-| The release after 0.10.1 | `fields/reset-form` did not exist. A form is cleared by changing the component's `:key`. |
+| The release after 0.10.1 | `form-api/reset-form` did not exist. A form is cleared by changing the component's `:key`. |
 
 When the app stays on its version, let that version's source decide. Each jar contains it, under
 `~/.m2/repository/io/github/bangmodcloud/<artifact>/<version>/`.
@@ -50,8 +50,8 @@ When the app stays on its version, let that version's source decide. Each jar co
   `false` under `:default-value true` submitted `true`. `:value false` in a `register-field`
   config was ignored.
 - An app that stays on an older version must keep `true` out of `:initial-values` and
-  `:default-value`. Store it with `(fields/change-field-value f k true)` after `create-form` and
-  read `:checked` from `(fields/get-raw-field-value f k)`.
+  `:default-value`. Store it with `(form-api/change-field-value f k true)` after `create-form` and
+  read `:checked` from `(form-api/get-raw-field-value f k)`.
 - After the upgrade that workaround still works. `:initial-values {k true}` replaces it.
 - nil still means "not set" and falls back to the initial value, then to `:default-value`.
 

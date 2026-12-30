@@ -1,6 +1,6 @@
 # Checkbox, radio, select, number, file and picker inputs
 
-Aliases: `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `r` = `reagent.core`.
+Aliases: `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `r` = `reagent.core`.
 Uses: `text-field` and `submit-area` from [basic-form.md](basic-form.md).
 
 The default change handler stores `event.target.value` and the returned props carry `:value`.
@@ -13,27 +13,27 @@ Read this for every control where one of the two does not fit.
 ```clojure
 (defn checkbox [f k label]
   [:label
-   [:input (fields/register-field f k
+   [:input (form-api/register-field f k
              {:type "checkbox"
               :default-value false
-              :checked (boolean (fields/get-field-display-value f k))
-              :on-change #(fields/change-field-value f k (.. % -target -checked))})]
+              :checked (boolean (form-api/get-field-display-value f k))
+              :on-change #(form-api/change-field-value f k (.. % -target -checked))})]
    label])
 
 (defn radio [f k value label]
   [:label
-   [:input (fields/register-field f k
+   [:input (form-api/register-field f k
              {:type "radio"
               :name (name k)
               :id (str (name k) "-" value)
               :value value
-              :checked (= value (fields/get-field-display-value f k))})]
+              :checked (= value (form-api/get-field-display-value f k))})]
    label])
 
 (defn file-input [f k]
-  [:input (-> (fields/register-field f k
+  [:input (-> (form-api/register-field f k
                 {:type "file"
-                 :on-change #(fields/change-field-value f k (aget (.. % -target -files) 0))})
+                 :on-change #(form-api/change-field-value f k (aget (.. % -target -files) 0))})
               (dissoc :value))])
 
 (defn star-picker
@@ -45,9 +45,9 @@ Read this for every control where one of the two does not fit.
                 (str n)])])
 
 (defn rating [f k]
-  (let [props (fields/register-field f k {:default-value 3})]
+  (let [props (form-api/register-field f k {:default-value 3})]
     [star-picker {:selected  (:value props)
-                  :on-change #(fields/change-field-value f k %)}]))
+                  :on-change #(form-api/change-field-value f k %)}]))
 
 (defn whole-number [value]
   (when-not (re-matches #"\d+" (str value)) "Enter a whole number."))
@@ -60,7 +60,7 @@ Read this for every control where one of the two does not fit.
      [checkbox f :news "Send me news"]
      [radio f :plan "free" "Free"]
      [radio f :plan "pro" "Pro"]
-     [:select (fields/register-field f :role {:default-value "viewer"})
+     [:select (form-api/register-field f :role {:default-value "viewer"})
       [:option {:value "viewer"} "Viewer"]
       [:option {:value "editor"} "Editor"]]
      [text-field f :seats {:id "seats" :label "Seats" :type "number" :default-value "1"
@@ -104,7 +104,7 @@ When nothing is changed, `save-preferences!` gets
   number only through `js/parseInt` in the submit body.
 - `register-field` returns the display value as `:value`. `rating` passes it on under the prop
   name the component wants. A date picker plugs in the same way: it takes
-  `:on-change #(fields/change-field-value f :date %)` and the display value as its current
+  `:on-change #(form-api/change-field-value f :date %)` and the display value as its current
   value. Keep one type throughout and format it in the submit body.
 - Keep the `(dissoc :value)` on a file input. Otherwise the stored `File` goes back onto the
   input as `:value`.
@@ -112,7 +112,7 @@ When nothing is changed, `save-preferences!` gets
   `:body (doto (js/FormData.) (.append "file" file))`. `:body` replaces `:params` and the
   endpoint's `:request-format`. Do not set Content-Type, because the browser adds the boundary.
   See [endpoints.md](../http-api/endpoints.md).
-- **`get-field-display-value` lives in `bangmod.form.api` (`fields`)**, like every getter.
+- **`get-field-display-value` lives in `bangmod.form.api` (`form-api`)**, like every getter.
   `form/get-field-display-value` does not exist.
 - `create-form` and `create-form-submission` are `r/with-let` bindings. In the render body
   `create-form` makes a new empty form on every render, so a click on a box or radio is lost.

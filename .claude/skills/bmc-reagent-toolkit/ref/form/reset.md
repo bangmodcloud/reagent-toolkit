@@ -1,9 +1,9 @@
 # Clear a form, or reset it after a submit
 
-Aliases: `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `r` = `reagent.core`, `str` = `clojure.string`.
+Aliases: `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `r` = `reagent.core`, `str` = `clojure.string`.
 Uses: `required`, `text-field` and `submit-area` from [basic-form.md](basic-form.md).
 
-`(fields/reset-form f)` takes a form back to its initial values, groups and array rows included.
+`(form-api/reset-form f)` takes a form back to its initial values, groups and array rows included.
 Read this for a "Clear" or "Undo" button, and for a form that starts over after a successful
 submit. **It needs a version later than 0.10.1.** In 0.10.1 and older it does not exist, and the
 only way to clear a form is to change the `:key` of the component that creates it.
@@ -19,11 +19,11 @@ only way to clear a form is to change the `:key` of the component that creates i
                send  (form/create-form-submission f [_ {:keys [message]} dispatch]
                        (dispatch (.then (send! (str/trim message))
                                         (fn [error]
-                                          (or error (fields/reset-form f))))))]
+                                          (or error (form-api/reset-form f))))))]
     [:form {:on-submit send :no-validate true}
      [text-field f :message {:id "feedback-message" :label "Message" :validators [required]}]
      [submit-area f "Send"]
-     [:button {:type "button" :on-click #(fields/reset-form f)} "Clear"]]))
+     [:button {:type "button" :on-click #(form-api/reset-form f)} "Clear"]]))
 ```
 
 ## Edit form that stays open after saving
@@ -40,11 +40,11 @@ form is reset. `save!` returns a promise of nil or an error string.
                                           (fn [error]
                                             (or error
                                                 (do (swap! source merge values)
-                                                    (fields/reset-form f)))))))]
+                                                    (form-api/reset-form f)))))))]
     [:form {:on-submit submit! :no-validate true}
      [text-field f :name {:id "profile-name" :label "Name" :validators [required]}]
      [submit-area f "Save"]
-     [:button {:type "button" :on-click #(fields/reset-form f)} "Undo changes"]]))
+     [:button {:type "button" :on-click #(form-api/reset-form f)} "Undo changes"]]))
 ```
 
 ## What a reset does
@@ -57,10 +57,10 @@ form is reset. `save!` returns a promise of nil or an error string.
 | `form/FieldGroup` | Reset like a form, at any depth. |
 | `form/FieldArray`, `:both` | One new row for each entry of the source. Removed initial rows are back in their original order, added rows and edits are gone. |
 | `form/FieldArray`, `:element-only` | The same, over what the source holds **now**. Entries your handler dropped from it stay dropped. |
-| `fields/get-is-submitting` | Unchanged. |
+| `form-api/get-is-submitting` | Unchanged. |
 
-`(fields/reset-form row)` or `(fields/reset-form group)` resets one nested form only. A row added
-with `(add! m)` becomes empty, because `m` is not an initial value.
+`(form-api/reset-form row)` or `(form-api/reset-form group)` resets one nested form only. A row
+added with `(add! m)` becomes empty, because `m` is not an initial value.
 
 ## Rules
 
@@ -73,14 +73,14 @@ with `(add! m)` becomes empty, because `m` is not an initial value.
 - The source must be a Reagent atom, cursor or reaction. Groups and arrays do not notice a change
   in a plain `clojure.core` atom, so a reset gives them the old values.
 - **Do the reset in the `.then`, only on success, and still return the outcome.** `reset-form`
-  always returns nil, and nil is success for `dispatch`. So `(or error (fields/reset-form f))` is
+  always returns nil, and nil is success for `dispatch`. So `(or error (form-api/reset-form f))` is
   right, while a `.then` that ends in `reset-form` on every path reports a failed request as a
   success. Never call `dispatch` in the `.then`.
 - A reset does not cancel a submission in flight. The form stays submitting until the result
   arrives, and a failure then shows its error on the form that was just reset.
 - **Fields stay registered.** If a choice shows a required field and the reset hides it again, it
   still blocks the submit with its error out of sight. Deregister it first, in the same handler:
-  `(do (fields/deregister-fields f :tax-id) (fields/reset-form f))`.
+  `(do (form-api/deregister-fields f :tax-id) (form-api/reset-form f))`.
 - A group or array that is off screen but not deregistered submits its initial values after a
   reset, with the fields its rows had before. An entry that never had a row on screen is
   submitted as it is in the source, with every key.
@@ -92,7 +92,7 @@ with `(add! m)` becomes empty, because `m` is not an initial value.
   in `r/with-let` or `r/atom` stays too, except inside array rows keyed by `(goog/getUid row)`. If
   such things must go, change the component's `:key` instead of calling `reset-form`.
 - Changing the `:key` is also right for another record: `^{:key id} [edit-profile profile save!]`.
-- `reset-form` is in `bangmod.form.api` (`fields`), not in `bangmod.form.core`.
+- `reset-form` is in `bangmod.form.api` (`form-api`), not in `bangmod.form.core` (`form`).
 
 ## Check
 

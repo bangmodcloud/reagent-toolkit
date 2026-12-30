@@ -1,6 +1,6 @@
 # Filter a loaded list
 
-Aliases: `dtable` = `bangmod.datatable.core`, `http` = `bangmod.http-api.core`, `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `r` = `reagent.core`, `str` = `clojure.string`.
+Aliases: `dtable` = `bangmod.datatable.core`, `http` = `bangmod.http-api.core`, `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `r` = `reagent.core`, `str` = `clojure.string`.
 
 Use this when the whole list is loaded in one response and the user narrows it in the browser:
 filter the rows in a reaction and give that reaction to `create`. When the server filters, read
@@ -19,11 +19,13 @@ filter the rows in a reaction and give that reaction to `create`. When the serve
 (defn user-search []
   (r/with-let [users (http/execute :users :all)
                f     (form/create-form :user-search)
-               shown (r/reaction (matching-users @users (fields/get-field-display-value f :email)))
+               shown (r/reaction (matching-users @users
+                                                 (form-api/get-field-display-value f :email)))
                table (dtable/create {:data shown})]
     (let [{:keys [data error] :as response} @users]
       [:<>
-       [:input (fields/register-field f :email {:default-value "" :aria-label "Email starts with"})]
+       [:input (form-api/register-field f :email
+                 {:default-value "" :aria-label "Email starts with"})]
        (cond
          (nil? response)         [:p "Loading…"]
          (and error (nil? data)) [:p {:role "alert"} "Could not load users."]
@@ -43,11 +45,11 @@ after each change, give the input its own `:on-change`:
 (defn email-filter
   "The filter input of `user-search`, which also goes back to the first page."
   [f table]
-  [:input (fields/register-field f :email
+  [:input (form-api/register-field f :email
             {:default-value ""
              :aria-label    "Email starts with"
              :on-change     (fn [event]
-                              (fields/change-field-value f :email (.. event -target -value))
+                              (form-api/change-field-value f :email (.. event -target -value))
                               (dtable/set-page! table 1))})])
 ```
 
@@ -76,10 +78,10 @@ Render it as `[email-filter f table]` in place of the `:input` above.
 - To go to the first page instead, call `(dtable/set-page! table 1)` in the same handler that
   changes the filter. **Pages count from 1.** On version 0.10.0 the first page is 0.
 - A custom `:on-change` replaces the one that `register-field` makes, so it must store the value
-  itself with `fields/change-field-value`. Without that call the input cannot be typed in.
+  itself with `form-api/change-field-value`. Without that call the input cannot be typed in.
 - Rows without an `:id` need `:row-key`, such as `{:row-key :employee-id}`. Without it they are
   keyed by their index, and state inside a row stays with the position instead of the record.
-- `get-field-display-value` is in `bangmod.form.api` (`fields`), not in `bangmod.form.core`. The
+- `get-field-display-value` is in `bangmod.form.api` (`form-api`), not in `bangmod.form.core`. The
   compiler reports an undeclared var for `form/get-field-display-value`.
 - `r/reaction` is the macro in `reagent.core`. `make-reaction` exists only in `reagent.ratom`, so
   `r/make-reaction` fails with "Use of undeclared Var reagent.core/make-reaction".

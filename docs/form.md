@@ -15,7 +15,7 @@ This sign-up form requires an email and two matching passwords. It takes a
 
 ```clojure
 (ns example.signup
-  (:require [bangmod.form.api :as fields]
+  (:require [bangmod.form.api :as form-api]
             [bangmod.form.core :as form]
             [clojure.string :as str]
             [reagent.core :as r]))
@@ -26,8 +26,8 @@ This sign-up form requires an email and two matching passwords. It takes a
 (defn input [f field label type]
   [:div
    [:label label
-    [:input (fields/register-field f field {:type type :validators [required]})]]
-   (when-let [error (fields/get-field-display-error f field)]
+    [:input (form-api/register-field f field {:type type :validators [required]})]]
+   (when-let [error (form-api/get-field-display-error f field)]
      [:p {:role "alert"} error])])
 
 (defn signup [create-account!]
@@ -36,12 +36,12 @@ This sign-up form requires an email and two matching passwords. It takes a
                         (if (= password confirm)
                           (dispatch (create-account! {:email email :password password}))
                           (dispatch "The passwords don't match.")))]
-    (let [busy? (fields/get-is-submitting f)]
+    (let [busy? (form-api/get-is-submitting f)]
       [:form {:on-submit submit}
        [input f :email "Email" "email"]
        [input f :password "Password" "password"]
        [input f :confirm "Repeat password" "password"]
-       (when-let [error (fields/get-form-display-error f)]
+       (when-let [error (form-api/get-form-display-error f)]
          [:p {:role "alert"} error])
        [:button {:type "submit" :disabled busy?}
         (if busy? "Creating account…" "Sign up")]])))
@@ -64,7 +64,7 @@ separately.
 
 ## Work with fields
 
-`fields/register-field` takes the form, a field name and a configuration map. Pass
+`form-api/register-field` takes the form, a field name and a configuration map. Pass
 `{}` for the defaults. The generated handlers do three things.
 
 | Event | What happens |
@@ -93,12 +93,12 @@ value for that field. You can see the difference in a REPL with the aliases abov
 
 ```clojure
 (def profile (form/create-form :profile {:initial-values {:city "Bangkok"}}))
-(fields/register-field profile :city {:default-value "Chiang Mai"})
+(form-api/register-field profile :city {:default-value "Chiang Mai"})
 
-(fields/get-field-display-value profile :city)  ;; => "Bangkok"
-(fields/get-form-values profile)                ;; => {:city nil}
-(fields/touch profile :city)
-(fields/get-form-values profile)                ;; => {:city "Bangkok"}
+(form-api/get-field-display-value profile :city)  ;; => "Bangkok"
+(form-api/get-form-values profile)                ;; => {:city nil}
+(form-api/touch profile :city)
+(form-api/get-form-values profile)                ;; => {:city "Bangkok"}
 ```
 
 On the first touch, the form stores the first non-`nil` value among the current value,
@@ -120,12 +120,12 @@ a date directly. In both cases, store the value your submit handler should recei
 ```clojure
 (defn newsletter [f]
   [:label
-   [:input (fields/register-field f :newsletter
+   [:input (form-api/register-field f :newsletter
              {:type "checkbox"
               :default-value false
-              :checked (boolean (fields/get-field-display-value f :newsletter))
-              :on-change #(fields/change-field-value f :newsletter
-                                                     (.. % -target -checked))})]
+              :checked (boolean (form-api/get-field-display-value f :newsletter))
+              :on-change #(form-api/change-field-value f :newsletter
+                                                       (.. % -target -checked))})]
    "Send me news"])
 ```
 
@@ -138,8 +138,8 @@ has stored the default and returns `nil`. React would then treat the box as unco
 and warn at the first click that it became controlled.
 
 For a picker that accepts `:selected` and calls
-`:on-change` with a `js/Date`, pass `:selected (fields/get-field-display-value f :date)`
-and `:on-change #(fields/change-field-value f :date %)` in the config. Use the same
+`:on-change` with a `js/Date`, pass `:selected (form-api/get-field-display-value f :date)`
+and `:on-change #(form-api/change-field-value f :date %)` in the config. Use the same
 type for the initial value and format it when building the request.
 
 ## Submitting
@@ -155,8 +155,8 @@ progress. Otherwise, **call `dispatch` exactly once before the body returns**.
 | Pass to `dispatch` | Outcome |
 | --- | --- |
 | `nil` | Success. Clears the form error. |
-| An error string | Failure. The string appears in `fields/get-form-display-error`. |
-| A promise resolving to either | Keeps `fields/get-is-submitting` true and hides the old error until the promise settles. |
+| An error string | Failure. The string appears in `form-api/get-form-display-error`. |
+| A promise resolving to either | Keeps `form-api/get-is-submitting` true and hides the old error until the promise settles. |
 
 For async work, dispatch the promise immediately. Calling `dispatch` later inside
 a callback leaves the submission unhandled. Missing or repeated calls, invalid
@@ -231,9 +231,9 @@ function, a remove function and the current sequence of row forms.
             ^{:key (goog/getUid row)}
             [:div
              [:label "Item"
-              [:input (fields/register-field row :title
+              [:input (form-api/register-field row :title
                         {:id (str "item-" i) :validators [required]})]]
-             (when-let [error (fields/get-field-display-error row :title)]
+             (when-let [error (form-api/get-field-display-error row :title)]
                [:p {:role "alert"} error])
              [:button {:type "button" :on-click #(remove-at! i)} "Remove"]])
           rows))
@@ -255,7 +255,7 @@ Validators supplied by the row's inputs become available when those inputs regis
 
 Both nested components register one field on the parent. Parent validation asks
 the nested forms to validate, and a nested error blocks submission. The first
-error for the array is available from `(fields/get-field-display-error order :items)`.
+error for the array is available from `(form-api/get-field-display-error order :items)`.
 
 ### Choose who removes the initial value
 
@@ -285,7 +285,7 @@ until the next render, the row can reappear. If you also shrink the source under
 
 ## Reset a form
 
-`(fields/reset-form f)` takes a form back to its initial values. What was typed, the field
+`(form-api/reset-form f)` takes a form back to its initial values. What was typed, the field
 errors and the submission error are gone. Fields keep their validators. It is available in
 versions after 0.10.1.
 
@@ -297,13 +297,13 @@ Use it for a "Clear" button, and to empty a form after a successful submit.
                submit (form/create-form-submission f [_ values dispatch]
                         (dispatch (.then (send! values)
                                          (fn [error]
-                                           (or error (fields/reset-form f))))))]
+                                           (or error (form-api/reset-form f))))))]
     [:form {:on-submit submit}
      [input f :message "Message" "text"]
-     (when-let [error (fields/get-form-display-error f)]
+     (when-let [error (form-api/get-form-display-error f)]
        [:p {:role "alert"} error])
-     [:button {:type "submit" :disabled (boolean (fields/get-is-submitting f))} "Send"]
-     [:button {:type "button" :on-click #(fields/reset-form f)} "Clear"]]))
+     [:button {:type "submit" :disabled (boolean (form-api/get-is-submitting f))} "Send"]
+     [:button {:type "button" :on-click #(form-api/reset-form f)} "Clear"]]))
 ```
 
 Here `send!` returns a promise of `nil` or an error message, as `create-account!` does.
@@ -334,11 +334,11 @@ first, then reset.** The rows then match the new source exactly.
                                          (fn [error]
                                            (or error
                                                (do (swap! source merge values)
-                                                   (fields/reset-form f)))))))]
+                                                   (form-api/reset-form f)))))))]
     [:form {:on-submit submit}
      [items f]
      [:button {:type "submit"} "Save"]
-     [:button {:type "button" :on-click #(fields/reset-form f)} "Undo changes"]]))
+     [:button {:type "button" :on-click #(form-api/reset-form f)} "Undo changes"]]))
 ```
 
 With a plain map as `:initial-values`, a reset after the save would show the old record again.
@@ -352,7 +352,7 @@ returns to what the source holds now.
   shows on the form you have just reset.
 - **Registration.** Fields that are off screen stay registered and submit their initial values,
   and so do the rows of a hidden array. If a choice shows a field and the reset hides it again,
-  call `(fields/deregister-fields f k)` before the reset. Otherwise its validators can still
+  call `(form-api/deregister-fields f k)` before the reset. Otherwise its validators can still
   block the submit.
 - **What the form does not hold.** A chosen file stays in `<input type="file">`, a `:select`
   without an initial value or a default keeps showing the last choice, and unfinished text can
@@ -391,15 +391,15 @@ and take the form `f` first. Getters return values you can use directly in a vie
 
 ### Lower-level submission handlers
 
-`(fields/handle-submit f on-submit)` builds an event handler that calls
+`(form-api/handle-submit f on-submit)` builds an event handler that calls
 `(on-submit values)`. Return `(form/create-success-submission-result)` or
 `(form/create-failed-submission-result message)` directly or on a core.async read
 port. These result vectors belong to this API. The macro takes `nil`, a string or
 a promise through `dispatch`.
 
-For a custom handler, `(fields/start-submission f)` performs the same validation
+For a custom handler, `(form-api/start-submission f)` performs the same validation
 and in-flight check. If it returns `nil`, stop. If it returns a values map, finish
-with `(fields/handle-form-submission-result f result)` to clear the submitting state.
+with `(form-api/handle-form-submission-result f result)` to clear the submitting state.
 
 ### Keep large forms responsive
 

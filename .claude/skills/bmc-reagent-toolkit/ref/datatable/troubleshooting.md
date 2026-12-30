@@ -1,6 +1,6 @@
 # Datatable troubleshooting
 
-Aliases: `dtable` = `bangmod.datatable.core`, `http` = `bangmod.http-api.core`, `fields` = `bangmod.form.api`, `r` = `reagent.core`.
+Aliases: `dtable` = `bangmod.datatable.core`, `http` = `bangmod.http-api.core`, `form-api` = `bangmod.form.api`, `r` = `reagent.core`.
 
 Find the symptom or the error text, apply the fix, and read the linked file for the whole recipe.
 Error texts are quoted from their start, as the library throws them. Search for the first words.
@@ -25,7 +25,7 @@ Error texts are quoted from their start, as the library throws them. Search for 
 | `serverside-data expects a function call, such as (http/execute :users :all {:params @pagination}), got` | A compile error. A `let`, `if`, `->` or `@x` stands where the call belongs. Move it into a function of your own and call that with what the data depends on. | [server-pages.md](server-pages.md) |
 | `table-rows expects a binding vector of [row] or [row index], where row may destructure and index is a symbol, got` | A compile error. The binding has `&`, three names, a destructured index, or is missing. | [api.md](api.md) |
 | `Use of undeclared Var reagent.core/make-reaction` | `r/reaction` is the macro in `reagent.core`. `make-reaction` exists only in `reagent.ratom`. | [client-filter.md](client-filter.md) |
-| `Use of undeclared Var bangmod.form.core/get-field-display-value` | It is in `bangmod.form.api`: `fields/get-field-display-value`. | [client-filter.md](client-filter.md) |
+| `Use of undeclared Var bangmod.form.core/get-field-display-value` | It is in `bangmod.form.api`: `form-api/get-field-display-value`. | [client-filter.md](client-filter.md) |
 | clj-kondo reports unresolved symbols in `table-rows` | Add `{:linters {:unresolved-symbol {:exclude [(bangmod.datatable.core/table-rows)]}}}` to `.clj-kondo/config.edn`. | [setup.md](../setup.md) |
 
 ## Symptoms

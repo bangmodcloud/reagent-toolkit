@@ -1,6 +1,6 @@
 # Submit a form or run a command from a button
 
-Aliases: `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `http` = `bangmod.http-api.core`, `router` = `bangmod.router.core`, `r` = `reagent.core`, `str` = `clojure.string`.
+Aliases: `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `http` = `bangmod.http-api.core`, `router` = `bangmod.router.core`, `r` = `reagent.core`, `str` = `clojure.string`.
 Uses: `request` and `outcome` from [commands.md](../http-api/commands.md), `required`, `text-field` and `submit-area` from [basic-form.md](basic-form.md).
 
 Build the `:on-submit` handler with `form/create-form-submission` and report the result through
@@ -44,7 +44,7 @@ it runs the body once.
 | Passed to `dispatch` | Result |
 | --- | --- |
 | nil | Success. Clears the form error. |
-| A string | Failure. `fields/get-form-display-error` returns it. |
+| A string | Failure. `form-api/get-form-display-error` returns it. |
 | A promise of either | Submitting until it settles. The handler returns the chained promise. |
 | Anything else, a second call, no call, an exception, a rejection | The form is marked failed with the error's message **and** the error is thrown or rejected. |
 
@@ -77,11 +77,11 @@ it runs the body once.
   `create-form-submission` builds a new handler on every render.
 - The bindings do not run again when arguments change, so the body keeps the first `id`. Render
   the owner with a key: `^{:key id} [rename-form project]`.
-- A successful submit keeps the values. To clear them, call `(fields/reset-form f)` in the `.then`,
-  only on success, and still return the outcome: `(fn [result] (or (outcome result)
-  (fields/reset-form f)))`. It needs a version later than 0.10.1. Up to that one, change the `:key`.
-  With a plain map as `:initial-values` the reset shows the values from before the save. See
-  [reset.md](reset.md).
+- A successful submit keeps the values. To clear them, call `(form-api/reset-form f)` in the
+  `.then`, only on success, and still return the outcome:
+  `(fn [result] (or (outcome result) (form-api/reset-form f)))`. It needs a version later than
+  0.10.1. Up to that one, change the `:key`. With a plain map as `:initial-values` the reset shows
+  the values from before the save. See [reset.md](reset.md).
 
 ## Use the response
 
@@ -126,11 +126,11 @@ form ID of its own, because reusing an ID replaces the registry entry.
 
 ## Lower-level handlers
 
-Prefer the macro. `(fields/handle-submit f (fn [values] result))` builds a handler whose function
+Prefer the macro. `(form-api/handle-submit f (fn [values] result))` builds a handler whose function
 returns `(form/create-success-submission-result)`,
 `(form/create-failed-submission-result message)` or a core.async channel of either.
-`(fields/start-submission f)` runs the same checks and returns the values or nil. After a map,
-finish with `(fields/handle-form-submission-result f result)`, or the form stays submitting.
+`(form-api/start-submission f)` runs the same checks and returns the values or nil. After a map,
+finish with `(form-api/handle-form-submission-result f result)`, or the form stays submitting.
 **Never pass these results to `dispatch`.** It throws `dispatch expects`. The lower-level handlers
 do not throw. They set the form error: `Form submission error with no error message !!` for a
 failed result without a message, and `Wrong result from form submission: <result>` for any other

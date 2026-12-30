@@ -1,6 +1,6 @@
 # Get the right value: displayed, stored and submitted
 
-Aliases: `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `r` = `reagent.core`, `str` = `clojure.string`.
+Aliases: `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `r` = `reagent.core`, `str` = `clojure.string`.
 Uses: `required`, `text-field` and `submit-area` from [basic-form.md](basic-form.md).
 
 A field has a stored value, an initial value and a default. Read this when a field shows one
@@ -22,7 +22,7 @@ nil, an error string, or a promise of either.
                                                  :seats    (js/parseInt seats 10)})))]
     [:form {:on-submit save! :no-validate true}
      [text-field f :nickname {:id "account-nickname" :label "Nickname"}]
-     [:button {:type "button" :on-click #(fields/change-field-value f :nickname "")}
+     [:button {:type "button" :on-click #(form-api/change-field-value f :nickname "")}
       "Clear nickname"]
      [text-field f :seats {:id "account-seats" :label "Seats" :type "number"
                            :validators [required]}]
@@ -44,22 +44,22 @@ The display value is the first that is **not nil** of stored value, initial valu
 | `""` | `"A"` | any | `""` | `""` |
 | nil | `"A"` | any | **`"A"`** | **nil** |
 
-| Call, all in `fields` | Gives |
+| Call, all in `form-api` | Gives |
 | --- | --- |
-| `(fields/get-field-display-value f k)` | The display value. Use it for what the screen shows. |
-| `(fields/get-raw-field-value f k)` | The stored value only. Nil until the field is touched. |
-| `(fields/get-form-values f)` | A map of the stored values, nested ones included. |
-| `(fields/get-initial-values f)` | The current initial values. |
+| `(form-api/get-field-display-value f k)` | The display value. Use it for what the screen shows. |
+| `(form-api/get-raw-field-value f k)` | The stored value only. Nil until the field is touched. |
+| `(form-api/get-form-values f)` | A map of the stored values, nested ones included. |
+| `(form-api/get-initial-values f)` | The current initial values. |
 
 At a REPL:
 
 ```text
 (def profile (form/create-form :profile {:initial-values {:city "Bangkok"}}))
-(fields/register-field profile :city {:default-value "Chiang Mai"})
-(fields/get-field-display-value profile :city)  ;; => "Bangkok"
-(fields/get-form-values profile)                ;; => {:city nil}
-(fields/touch profile :city)
-(fields/get-form-values profile)                ;; => {:city "Bangkok"}
+(form-api/register-field profile :city {:default-value "Chiang Mai"})
+(form-api/get-field-display-value profile :city)  ;; => "Bangkok"
+(form-api/get-form-values profile)                ;; => {:city nil}
+(form-api/touch profile :city)
+(form-api/get-form-values profile)                ;; => {:city "Bangkok"}
 ```
 
 ## Rules
@@ -75,7 +75,7 @@ At a REPL:
 - A nil initial value counts as not set, so the default applies. Above, a nil `nickname` shows
   and submits `""`.
 - Keys that are only in `:initial-values` are **not submitted**. Only registered fields and
-  values stored with `fields/change-field-value` are. Add an ID from the component's arguments,
+  values stored with `form-api/change-field-value` are. Add an ID from the component's arguments,
   as `id` above, not from the form.
 - DOM inputs store strings, with `:type "number"` and in a `:select` too. Parse in the body.
 - An untouched field submits its initial value unchanged, while an edited one submits a string.
@@ -84,12 +84,12 @@ At a REPL:
 - Validators get the stored value. It can be nil, so make them accept nil, as `required` does
   with `(str value)`.
 - `get-form-values` and `get-raw-field-value` give nil for a field that was never touched. For a
-  live preview read `fields/get-field-display-value`.
+  live preview read `form-api/get-field-display-value`.
 - When `:initial-values` is a Reagent atom, cursor or reaction, a field with nothing stored
   follows it. A stored value always wins.
 - A non-nil `:value` in the `register-field` config, `false` included, replaces the returned
   `:value` prop only. Nothing is stored and nothing of it is submitted.
-- **The getters live in `bangmod.form.api` (`fields`).** `form/get-field-display-value` does not
+- **The getters live in `bangmod.form.api` (`form-api`).** `form/get-field-display-value` does not
   exist.
 - `create-form` and `create-form-submission` are `r/with-let` bindings. In the render body
   `create-form` makes a new empty form on every render, so every stored value is lost.

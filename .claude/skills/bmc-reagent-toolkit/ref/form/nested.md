@@ -1,6 +1,6 @@
 # Nested maps and repeating rows
 
-Aliases: `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `r` = `reagent.core`.
+Aliases: `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `r` = `reagent.core`.
 Uses: `required`, `text-field` and `submit-area` from [basic-form.md](basic-form.md).
 
 `form/FieldGroup` puts a nested map into the form's values and `form/FieldArray` a vector of
@@ -28,7 +28,7 @@ maps whose rows the user adds and removes. Read this when the payload is not fla
          (doall
            (map-indexed
              (fn [i row]
-               (fields/register-field row :id {})
+               (form-api/register-field row :id {})
                ^{:key (goog/getUid row)}
                [:div
                 [text-field row :title {:id (str "item-" (goog/getUid row)) :label "Item"
@@ -75,7 +75,7 @@ For `:element-only`, where `source` is the Reagent atom passed as `:initial-valu
 
 - Register inputs on the nested form the child function receives, not on the parent. Nested
   errors block the parent's submit.
-- **A row submits only its registered fields.** `(fields/register-field row :id {})` registers
+- **A row submits only its registered fields.** `(form-api/register-field row :id {})` registers
   `:id` without an input, so each row keeps the ID from its initial values. Without it the
   payload rows have no `:id`. An added row submits `:id nil`.
 - Key rows by the row form, as `(goog/getUid row)` does, never by index. Registered fields show
@@ -84,7 +84,7 @@ For `:element-only`, where `source` is the Reagent atom passed as `:initial-valu
   current index.
 - Give each row's inputs their own `:id`. The default is the field name, which repeats per row.
 - `(add!)` appends an empty row. `(add! {:title "B"})` appends one with those values stored.
-- Show row errors on the row's inputs. `(fields/get-field-display-error f :items)` gives the
+- Show row errors on the row's inputs. `(form-api/get-field-display-error f :items)` gives the
   first nested error, but only the next submit or validation of `f` updates it.
 - A submit stops validating rows at the first one that has an error. Rows after it show their
   own errors once that one is fixed.
@@ -95,7 +95,7 @@ For `:element-only`, where `source` is the Reagent atom passed as `:initial-valu
   the initial values. Hide it with CSS to keep them. Plain fields keep theirs.
 - On each render the array adds rows until it has as many as the initial vector. So a growing
   reactive source adds rows, and shrinking the source removes none.
-- `(fields/reset-form f)` on the parent brings removed initial rows back, drops added rows and
+- `(form-api/reset-form f)` on the parent brings removed initial rows back, drops added rows and
   undoes edits. After a save, update the source first and then reset, and the rows match it. It
   needs a version later than 0.10.1. See [reset.md](reset.md).
 - Under `:element-only`, drop the entry from the source in the same handler that calls
@@ -106,12 +106,12 @@ For `:element-only`, where `source` is the Reagent atom passed as `:initial-valu
 - A keyword `:form` is looked up in the registry and throws `Form with id=<id> not found.` when
   no form has that ID. Only a keyword is looked up, so pass the form itself when its ID is a
   string.
-- A nested form is a form like any other. The `fields` calls work on it, and it can be the
+- A nested form is a form like any other. The `form-api` calls work on it, and it can be the
   `:form` of another group or array.
 - `create-form` and `create-form-submission` are `r/with-let` bindings. In the render body
   `create-form` makes a new empty form on every render, so every row and edit is lost.
-- **Getters such as `get-field-display-error` live in `bangmod.form.api` (`fields`)**, not in
-  `bangmod.form.core`.
+- **Getters such as `get-field-display-error` live in `bangmod.form.api` (`form-api`)**, not in
+  `bangmod.form.core` (`form`).
 
 ## Check
 

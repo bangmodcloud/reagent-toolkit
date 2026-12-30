@@ -1,6 +1,6 @@
 # Pages cut by the server, with filters
 
-Aliases: `dtable` = `bangmod.datatable.core`, `http` = `bangmod.http-api.core`, `form` = `bangmod.form.core`, `fields` = `bangmod.form.api`, `r` = `reagent.core`.
+Aliases: `dtable` = `bangmod.datatable.core`, `http` = `bangmod.http-api.core`, `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `r` = `reagent.core`.
 
 Use this when the list is too long to load at once: the server gets the page and its size and
 returns only those rows, without counting them. Here
@@ -19,7 +19,7 @@ returns only those rows, without counting them. Here
 (defn user-pages []
   (r/with-let [pagination (dtable/create-pagination {:page 1 :page-size 10})
                f          (form/create-form :user-pages)
-               filters    (r/reaction {:email (fields/get-field-display-value f :email)})
+               filters    (r/reaction {:email (form-api/get-field-display-value f :email)})
                users      (dtable/serverside-data
                             (http/execute :user-search :page
                                           {:params (search-params @filters @pagination)}))
@@ -28,7 +28,8 @@ returns only those rows, without counting them. Here
                                           :pagination  pagination})]
     (let [{:keys [data error loading?] :as response} @users]
       [:<>
-       [:input (fields/register-field f :email {:default-value "" :aria-label "Email starts with"})]
+       [:input (form-api/register-field f :email
+                 {:default-value "" :aria-label "Email starts with"})]
        (cond
          (nil? response)
          [:p "Loading…"]
@@ -133,8 +134,9 @@ form field is in [custom-controls.md](../form/custom-controls.md).
   request to its endpoint name, whatever the params, so two tables on one name show each other's
   rows. The same `:uri` may be declared under two names, as `:page` and `:cancelled` are above.
 - **Never an SSE endpoint.** Every change would open another stream, and nothing closes them.
-- `get-field-display-value` is in `bangmod.form.api` (`fields`), not in `bangmod.form.core`.
-  `r/reaction` is the macro in `reagent.core`. `make-reaction` exists only in `reagent.ratom`.
+- `get-field-display-value` is in `bangmod.form.api` (`form-api`), not in `bangmod.form.core`
+  (`form`). `r/reaction` is the macro in `reagent.core`. `make-reaction` exists only in
+  `reagent.ratom`.
 - The bindings do not run again when the component's arguments change. Key the component:
   `^{:key id} [team-orders id]`.
 

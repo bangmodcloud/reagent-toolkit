@@ -31,12 +31,12 @@ This sign-up form requires an email and two matching passwords. It takes a
      [:p {:role "alert"} error])])
 
 (defn signup [create-account!]
-  (r/with-let [f (form/create-form :signup)]
-    (let [submit (form/create-form-submission f [_ {:keys [email password confirm]} dispatch]
-                   (if (= password confirm)
-                     (dispatch (create-account! {:email email :password password}))
-                     (dispatch "The passwords don't match.")))
-          busy? (fields/get-is-submitting f)]
+  (r/with-let [f      (form/create-form :signup)
+               submit (form/create-form-submission f [_ {:keys [email password confirm]} dispatch]
+                        (if (= password confirm)
+                          (dispatch (create-account! {:email email :password password}))
+                          (dispatch "The passwords don't match.")))]
+    (let [busy? (fields/get-is-submitting f)]
       [:form {:on-submit submit}
        [input f :email "Email" "email"]
        [input f :password "Password" "password"]
@@ -52,10 +52,15 @@ empty fields, then different passwords, then matching ones with a valid email. O
 the last attempt calls the function and shows the simulated server error. Return
 `nil` to simulate success.
 
-`r/with-let` keeps the same form across renders. `form/create-form` also registers
-it globally. `(form/get-form :signup)` retrieves it and throws if the ID is unknown.
-Reusing an ID replaces the registry entry. Components holding the old form still
-use it, so choose distinct IDs for forms you need to look up separately.
+`r/with-let` keeps the same form and the same submit handler across renders. Its bindings
+run once, so the handler keeps the `create-account!` it was first given. In the render
+body, `form/create-form` would make a new, empty form on every render, and typing would do
+nothing.
+
+`form/create-form` also registers the form globally. `(form/get-form :signup)` retrieves
+it and throws if the ID is unknown. Reusing an ID replaces the registry entry. Components
+holding the old form still use it, so choose distinct IDs for forms you need to look up
+separately.
 
 ## Work with fields
 
@@ -118,7 +123,7 @@ a date directly. In both cases, store the value your submit handler should recei
    [:input (fields/register-field f :newsletter
              {:type "checkbox"
               :default-value false
-              :checked (fields/get-field-display-value f :newsletter)
+              :checked (boolean (fields/get-field-display-value f :newsletter))
               :on-change #(fields/change-field-value f :newsletter
                                                      (.. % -target -checked))})]
    "Send me news"])
@@ -127,6 +132,10 @@ a date directly. In both cases, store the value your submit handler should recei
 This checkbox starts unchecked and submits `false` if the user leaves it alone. To start
 it checked, create the form with `{:initial-values {:newsletter true}}`. Versions before
 0.9.1 ignored a stored `false` here and kept the box checked.
+
+Keep the `boolean` around the getter. On the first render it runs before `register-field`
+has stored the default and returns `nil`. React would then treat the box as uncontrolled
+and warn at the first click that it became controlled.
 
 For a picker that accepts `:selected` and calls
 `:on-change` with a `js/Date`, pass `:selected (fields/get-field-display-value f :date)`

@@ -1,238 +1,78 @@
 ---
 name: bmc-reagent-toolkit
-description: Implement, review, debug or migrate ClojureScript using bangmod.form, bangmod.http-api, bangmod.router or bangmod.datatable from reagent-toolkit. Use for field validation, form submissions, HTTP and SSE lifecycles, login sessions, bidi and pushy routes, or paginated tables in apps using these libraries.
+description: Guide to the reagent-toolkit libraries bangmod.form, bangmod.http-api, bangmod.router and bangmod.datatable (io.github.bangmodcloud/reagent-form, reagent-http-api, reagent-router, reagent-datatable). Use it whenever you write, review, debug or migrate ClojureScript in an app that depends on them, even for a small change. It covers forms and validation, form submissions, HTTP requests, SSE streams, login sessions and tokens, routes and links, and data tables with pagination, filters or server-side pages. Read it before the first line of such code, because these libraries have rules that general Reagent knowledge gets wrong.
 ---
 
 # reagent-toolkit for Reagent apps
 
-Target **0.10.1**. Check the project's dependency version, namespace aliases and existing
-registrations first. Preserve the app's endpoint names, payloads, route keys and auth
-conventions. Use only the modules the task needs.
+This file is an index and nothing more. It holds no API and no rules, so it is not enough to
+write or review code.
 
-```clojure
-{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.10.1"}
-        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.10.1"}
-        io.github.bangmodcloud/reagent-router    {:mvn/version "0.10.1"}
-        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.10.1"}}}
-```
+For every topic the task touches, open the file and read it from its first line to its last.
+Then write the code. The files are short, and each one is complete for its topic: it has its own
+example and every rule that decides whether that example works. A file you skip is a detail you
+miss.
 
-Reagent 2, re-frame and core.async arrive transitively. The app supplies npm `react` and
-`react-dom`, 18 or 19, and `shadow-cljs`.
+- A page often touches several topics. A table with a search form that loads from an API takes a
+  table file and a form file.
+- When a file opens with a `Uses:` line, the helpers it names are defined in the file it links.
+  Read that file too.
+- The `api.md` files and the lists of error texts are for looking something up. Read the task
+  file first. It does not need them.
 
-| Alias in all examples | Namespace |
-| --- | --- |
-| `http` | `bangmod.http-api.core` |
-| `form`, `fields` | `bangmod.form.core`, `bangmod.form.api` |
-| `router`, `views` | `bangmod.router.core`, `bangmod.router.views` |
-| `dtable` | `bangmod.datatable.core` |
-| `r`, `dom` | `reagent.core`, `reagent.dom.client` |
-| `a`, `str` | `clojure.core.async`, `clojure.string` |
+The files describe version 0.10.1. Paths are relative to this file.
 
-## Read the reference for the task
+## Start here
 
-These files ship with this skill. Read the matching one before writing code.
+- [Set up the libraries: dependencies, aliases, required namespaces, clj-kondo](ref/setup.md)
 
-| Task | File |
-| --- | --- |
-| Declare an endpoint, show HTTP or SSE data, send a command, auth hooks, 401 | [ref/http-api.md](ref/http-api.md) |
-| Inputs, validation, custom controls, submission, nested fields and rows | [ref/form.md](ref/form.md) |
-| Route tables, typed params, links, navigation, route tests | [ref/router.md](ref/router.md) |
-| Paginated tables, filtering them, pages from the server, another pagination component | [ref/datatable.md](ref/datatable.md) |
-| Login session, app startup, Node tests, clj-kondo, upgrading an older app | [ref/integration.md](ref/integration.md) |
+## Tables with pages: `bangmod.datatable.core`
 
-If the project uses another version, read
-[older versions](ref/integration.md#older-versions), and let that version's source decide.
-Each jar contains it, under `~/.m2/repository/io/github/bangmodcloud/<artifact>/<version>/`.
+- [Table over a list that is loaded at once](ref/datatable/client-table.md)
+- [Filter a loaded list](ref/datatable/client-filter.md)
+- [Pages cut by the server, with filters](ref/datatable/server-pages.md)
+- [Record count, page count and a last-page button](ref/datatable/total.md)
+- [Page buttons, page size and another pagination component](ref/datatable/page-controls.md)
+- [Table over a list that an SSE stream keeps current](ref/datatable/live-table.md)
+- [Every call and option](ref/datatable/api.md)
+- [Table error texts and symptoms](ref/datatable/troubleshooting.md)
 
-## Choose the call
+## HTTP requests and SSE streams: `bangmod.http-api.core`
 
-| Requirement | Use | Consume |
-| --- | --- | --- |
-| Show an HTTP response | `(http/execute api ep opts)` | Deref the reaction in render. |
-| Show live updates | `(http/execute api ep opts)` on an `:sse` endpoint | Deref the handle in render. Close it on unmount. |
-| One request's own result | `(http/raw-execute api ep opts)` | Take once from the channel. |
-| A stream with no component owner | `(http/subscribe api ep opts)` | Keep the handle and call `http/unsubscribe!`. |
-| Submit a form, or run a command from a button | `(form/create-form-submission f [_ values dispatch] …)` | Pass it as the form's `:on-submit`. |
-| Link to a page | `(router/url-for handler :id 42)` | `:href`, or `router/navigate!` from a handler. |
-| Resolve a URL in a test | `(router/match-path path)` | Register tables first. |
-| Page through a loaded list | `(dtable/create {:data users :row-fetcher #(:data %)})` with what `execute` returned. Leave out `:row-fetcher` if `:data` holds the rows themselves. | `(dtable/table-rows table [row] …)` in `:tbody`, then `[dtable/pagination table]`. |
-| Let the server send one page at a time | `(dtable/serverside-data (http/execute api ep {:params …}))` | `(dtable/create {:data users :row-fetcher #(:data %) :pagination pagination})`, then the same. |
+- [Declare endpoints, send params, upload a file](ref/http-api/endpoints.md)
+- [Show an HTTP response: loading, error, retry, refresh, a new query](ref/http-api/http-view.md)
+- [Send a command and read its own result](ref/http-api/commands.md)
+- [Show live updates from a stream](ref/http-api/sse-view.md)
+- [What the SSE server must send, and reconnects](ref/http-api/sse-server.md)
+- [Send a token and handle 401](ref/http-api/auth.md)
+- [Read an endpoint's state without sending a request](ref/http-api/shared-state.md)
+- [Every call and what it returns](ref/http-api/api.md)
+- [HTTP and SSE error texts and symptoms](ref/http-api/troubleshooting.md)
 
-## Rules
+## Forms: `bangmod.form.core` and `bangmod.form.api`
 
-1. Call `execute`, `create-form`, `create-form-submission` and dtable's `create`,
-   `create-pagination` and `serverside-data` in `r/with-let` bindings. In the render body they
-   run again on every render. Close an SSE stream in the `finally` of its `with-let`.
-2. Render from what `execute` returned: `(:data @x)`. Never copy it into another atom or
-   app-db, and never fill one from `:on-message`.
-3. Loading means `(nil? @x)` for HTTP and `(zero? (:message-count @x))` for SSE. An SSE
-   handle is never nil, and `:data` can legitimately be nil or `false`.
-4. Put `(finally (http/unsubscribe! x))` in the `with-let`. It is required for SSE and does
-   nothing for HTTP.
-5. `with-let` does not rerun when arguments change. Key the owner: `^{:key id} [view id]`.
-6. An HTTP reaction follows **every later request to its endpoint**, whatever the params. An
-   SSE handle shows **only its own stream**. So one HTTP endpoint cannot show two IDs side by
-   side, and calling `execute` again refreshes HTTP but opens a second stream on SSE.
-7. Failures are in `:error` on a reaction and in `:data` on a `raw-execute` result.
-8. Call a submission's `dispatch` exactly once before the body returns. For async work give
-   it the promise.
-9. In a form `false` is a value and nil means "not set".
-10. Route params are strings unless the pattern is typed. Pages receive no arguments.
-11. At startup declare endpoints, set auth hooks and register every route table before
-    `router/start!`.
+- [Create a form with validated fields, or an edit form loaded from the server](ref/form/basic-form.md)
+- [Submit a form, or run a command from a button](ref/form/submission.md)
+- [Displayed, stored and submitted values](ref/form/values.md)
+- [Checkbox, radio, select, number, file and picker inputs](ref/form/custom-controls.md)
+- [Nested maps and repeating rows](ref/form/nested.md)
+- [Hidden fields and wizards](ref/form/conditional-fields.md)
+- [Every call](ref/form/api.md)
+- [Form error texts and symptoms](ref/form/troubleshooting.md)
 
-## Canonical code
+## Routes: `bangmod.router.core` and `bangmod.router.views`
 
-The references reuse these definitions. They assume error bodies like `{"message": "…"}`, so
-adapt `[:response :message]` to the server.
+- [Write a route table, path params and their types](ref/router/route-tables.md)
+- [Read the current route in a page](ref/router/current-route.md)
+- [Link to a page and navigate](ref/router/links.md)
+- [Start an app without a login: startup order, not-found page, hot reload](ref/router/startup.md)
+- [Test routes under Node](ref/router/testing.md)
+- [Every call](ref/router/api.md)
+- [Route error texts and symptoms](ref/router/troubleshooting.md)
 
-### Endpoints
+## The whole app
 
-```clojure
-(http/defapi :projects {:base-url "/api"}
-  {:detail  {:method :get    :uri "/projects/:id"}
-   :changes {:method :sse    :uri "/projects/:id/events"}
-   :create  {:method :post   :uri "/projects"     :request-format :json}
-   :rename  {:method :patch  :uri "/projects/:id" :request-format :json}
-   :remove  {:method :delete :uri "/projects/:id" :request-format :json}})
-```
-
-### Render with `execute`
-
-The smallest view is the same for HTTP and SSE. Only the endpoint differs.
-
-```clojure
-(defn project-name [id]
-  (r/with-let [project (http/execute :projects :changes {:path-params {:id id}})]
-    [:span (:name (:data @project))]
-    (finally (http/unsubscribe! project))))
-```
-
-The next two add loading and error states, which do differ.
-
-### HTTP view
-
-```clojure
-(defn project-info [id]
-  (r/with-let [opts   {:path-params {:id id}}
-               result (http/execute :projects :detail opts)]
-    (let [{:keys [success? data error] :as response} @result]
-      (cond
-        (nil? response)    [:p "Loading…"]
-        (or success? data) [:div
-                            [:h1 (:name data)]
-                            (when-not success? [:p "Could not refresh. This may be out of date."])]
-        :else              [:div
-                            [:p {:role "alert"}
-                             (or (get-in error [:response :message]) "Could not load.")]
-                            [:button {:type "button"
-                                      :on-click #(http/execute :projects :detail opts)}
-                             "Retry"]]))
-    (finally (http/unsubscribe! result))))
-```
-
-### SSE view
-
-Each `changes` frame is the whole project. There is no retry button because the client
-reconnects by itself.
-
-```clojure
-(defn project-live [id]
-  (r/with-let [stream (http/execute :projects :changes {:path-params {:id id}})]
-    (let [{:keys [data error message-count connected?]} @stream]
-      (cond
-        (= "unauthorized" error) [:p "Session ended."]
-        (pos? message-count)     [:div
-                                  [:h1 (:name data)]
-                                  (when-not connected? [:p "Reconnecting…"])]
-        error                    [:p {:role "alert"} "Could not connect. Trying again…"]
-        :else                    [:p "Loading…"]))
-    (finally (http/unsubscribe! stream))))
-```
-
-### Form that sends a command
-
-```clojure
-(defn request
-  "Sends one request. A promise of {:success? true :data body}
-   or {:success? false :data error-map}."
-  [api ep opts]
-  (js/Promise.
-    (fn [resolve _]
-      (a/take! (http/raw-execute api ep opts) resolve))))
-
-(defn outcome
-  "What a submission dispatches for a result: nil, or an error message. Anything but a string
-   is replaced, because dispatch accepts no other type."
-  [{:keys [success? data]}]
-  (when-not success?
-    (let [message (get-in data [:response :message])]
-      (if (and (string? message) (not (str/blank? message)))
-        message
-        "Request failed."))))
-
-(defn required [value]
-  (when (str/blank? (str value)) "This field is required."))
-
-(defn text-field [f k {:keys [id label] :as config}]
-  [:div
-   [:label {:for id} label]
-   [:input (fields/register-field f k (merge {:default-value ""} (dissoc config :label)))]
-   (when-let [error (fields/get-field-display-error f k)]
-     [:p {:role "alert"} error])])
-
-(defn submit-area [f label]
-  [:<>
-   (when-let [error (fields/get-form-display-error f)]
-     [:p {:role "alert"} error])
-   [:button {:type "submit" :disabled (boolean (fields/get-is-submitting f))} label]])
-
-(defn rename-form [{:keys [id name]}]
-  (r/with-let [f       (form/create-form :rename-project {:initial-values {:name name}})
-               rename! (form/create-form-submission f [_ {:keys [name]} dispatch]
-                         (dispatch (.then (request :projects :rename
-                                                   {:path-params {:id id}
-                                                    :params {:name (str/trim name)}})
-                                          outcome)))]
-    [:form {:on-submit rename! :no-validate true}
-     [text-field f :name {:id "rename-name" :label "Name" :validators [required]}]
-     [submit-area f "Rename"]]))
-```
-
-### Routes and startup
-
-An app with a login needs the [session and startup order](ref/integration.md#session)
-instead of this `init!`.
-
-```clojure
-(defn home [] [:a {:href (router/url-for :projects/detail :id 42)} "Project 42"])
-(defn not-found [] [:h1 "Page not found"])
-
-(defn project-page []
-  (when-let [id (:id @router/atom-params)]
-    ^{:key id} [project-live id]))
-
-(def routes
-  ["" {"/"                [:home home]
-       ["/projects/" :id] [:projects/detail project-page]}])
-
-(defonce root (delay (dom/create-root (js/document.getElementById "app"))))
-
-(defn ^:dev/after-load render! []
-  (dom/render @root [:main [views/matched-route-panel]]))
-
-(defn init! []
-  (router/register-routes routes)
-  (router/start! {:default-component not-found})
-  (render!))
-```
-
-## Check the change
-
-- Forms: invalid input, a failed submit, a double submit, and untouched fields in the payload.
-- HTTP reads: switch IDs before the first answer arrives, then a failed refresh.
-- Streams: first frame, reconnect, 401, and the connection closing on unmount.
-- Routes: round-trip `url-for` through `match-path`, and reload a deep link.
-- Tables: filter while on the last page and clear it again, nil data, and a failed request.
-- Server pages: count the requests on mount and per change, then a failed page and Previous.
-- Compile and test with the consuming project's own build.
+- [Sign in, sign out and refresh the token](ref/app/session.md)
+- [Start an app that has a login, and keep signed-out people off its pages](ref/app/startup.md)
+- [Test under Node](ref/app/testing.md)
+- [Upgrade from an older version](ref/app/upgrading.md)

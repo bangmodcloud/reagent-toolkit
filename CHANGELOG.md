@@ -7,6 +7,26 @@ released at the same version number.
 
 ## [Unreleased]
 
+### Changed
+
+- **docs:** the Claude skill is split into small guides. `SKILL.md` is now only an index, and
+  each module has a folder under `ref/` with one short guide for each task, such as
+  `ref/datatable/server-pages.md`. Each guide is complete for its task, so Claude reads the one
+  or two it needs. The five long files `ref/datatable.md`, `ref/form.md`, `ref/http-api.md`,
+  `ref/router.md` and `ref/integration.md` are gone. An app that copied the skill has to delete
+  its copy before copying again, or those five files stay behind. The README shows the commands.
+  No library code changed.
+
+### Fixed
+
+- **docs:** the form quick start builds its submit handler in the `r/with-let` bindings, beside
+  the form, instead of in the render body.
+- **docs:** the checkbox example wraps `:checked` in `boolean`. Without it React warned at the
+  first click that an uncontrolled input became controlled.
+- **docs:** the `registration-report` table said that `:duplicates` lists the names registered
+  more than once. That holds only in production. In development the second registration throws,
+  so the list is always empty there.
+
 ## [0.10.1] - 2026-12-30
 
 **Breaking for `reagent-datatable`, although this is a patch version:** its pages are counted from 1

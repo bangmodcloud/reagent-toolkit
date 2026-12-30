@@ -83,19 +83,21 @@ is there from v0.10.0 on.
 ### Add the Claude Code skill
 
 The [toolkit skill](.claude/skills/bmc-reagent-toolkit) teaches Claude Code these
-libraries. Copy the whole directory, because `SKILL.md` links to the guides in its `ref/`
-folder. It needs nothing else from this repository.
+libraries. Copy the whole directory, because `SKILL.md` is only an index: it links to one
+short guide for each task, in the `ref/` folder. It needs nothing else from this repository.
 
 From the root of your app, copy it from your checkout of this repository. This example
 expects the checkout next to your app, so change the path if yours is elsewhere.
 
 ```sh
 mkdir -p .claude/skills
+rm -rf .claude/skills/bmc-reagent-toolkit
 cp -R ../reagent-toolkit/.claude/skills/bmc-reagent-toolkit .claude/skills/
 ```
 
 Commit the copied files with your app. When you upgrade the libraries, update the checkout
-and run the same commands again. They overwrite the files in place.
+and run the same commands again. The `rm` removes the old copy first, so that guides which
+were renamed or removed do not stay behind.
 
 ## Try a form
 

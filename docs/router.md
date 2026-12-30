@@ -221,8 +221,8 @@ handler names in compiled tables with component registrations.
 | Key | What it lists |
 | --- | --- |
 | `:routed` | Distinct handlers in the tables. |
-| `:registered` | Handler registrations in order, including repeats. |
-| `:duplicates` | Names registered more than once. |
+| `:registered` | Handler registrations in order. |
+| `:duplicates` | Names registered more than once. Always empty in development, where the second registration throws instead. In production the name is listed, and `:registered` has it twice. |
 | `:orphan-routes` | Handlers without a registration. The panel falls back to the default component. |
 | `:orphan-registrations` | Registrations missing from the compiled tables. |
 

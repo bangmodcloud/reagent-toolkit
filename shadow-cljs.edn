@@ -1,6 +1,7 @@
 ;; :test — only namespaces free of browser globals live here: `pushy`, `cljs-ajax` and
 ;; `reagent` all touch `js/window` / `js/XMLHttpRequest` at load time, which is why the
-;; testable halves are split out (`retry.cljc`, `sse.cljc`, `table.cljc`, `page.cljc`).
+;; testable halves are split out (`retry.cljc`, `sse.cljc`, `query.cljc`, `slot.cljc`,
+;; `table.cljc`, `page.cljc`).
 ;;
 ;; :lib-check — compiles EVERY public namespace (react resolved to a global, so no npm
 ;; install needed). It exists because :test alone never compiles the reagent-dependent
@@ -17,6 +18,7 @@
               :asset-path "/lib-check"
               :modules    {:lib {:entries [bangmod.form.core
                                            bangmod.http-api.core
+                                           bangmod.graphql-api.core
                                            bangmod.router.core
                                            bangmod.router.views
                                            bangmod.datatable.core

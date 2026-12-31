@@ -34,7 +34,7 @@ See how `http`, `dtable`, and `form` work together:
 
 ## reagent-toolkit
 
-Build forms, fetch data, route between pages and page through tables in
+Build forms, fetch data over HTTP or GraphQL, route between pages and page through tables in
 [Reagent](https://reagent-project.github.io/).
 Each feature ships as a separate ClojureScript library, so you can start with just one.
 
@@ -42,13 +42,16 @@ Each feature ships as a separate ClojureScript library, so you can start with ju
 | --- | --- | --- |
 | Validate inputs, submit a form or edit a list of rows | [reagent-form](docs/form.md) | [Build a form](docs/form.md#quick-start) · [Add and remove rows](docs/form.md#add-and-remove-rows) |
 | Fetch JSON, send a command or display live updates | [reagent-http-api](docs/http-api.md) | [Make a request](docs/http-api.md#quick-start) · [Follow a stream](docs/http-api.md#show-live-updates) |
+| Query a GraphQL API, change data or follow it live | [reagent-graphql-api](docs/graphql-api.md), [not released yet](#use-reagent-graphql-api-before-its-release) | [Run a query](docs/graphql-api.md#quick-start) · [Follow live data](docs/graphql-api.md#show-live-data) |
 | Show a page for a URL and support browser history | [reagent-router](docs/router.md) | [Start the router](docs/router.md#quick-start) · [Test a URL](docs/router.md#test-a-route-table) |
 | Show a long list one page at a time | [reagent-datatable](docs/datatable.md) | [Build a table](docs/datatable.md#quick-start) · [Filter it](docs/datatable.md#filter-with-a-form) · [Load pages from the server](docs/datatable.md#load-pages-from-the-server) |
 
 ## Installation
 
 In a ClojureScript app with React and React DOM available, add the entries you need
-to the `:deps` map in `deps.edn`. All four libraries are available on Clojars.
+to the `:deps` map in `deps.edn`. These four libraries are available on Clojars. The fifth,
+[`reagent-graphql-api`](#use-reagent-graphql-api-before-its-release), comes with the next
+release.
 
 ```clojure
 {:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.11.0"}
@@ -62,6 +65,19 @@ stream has its own state. See the [migration notes](CHANGELOG.md#090---2026-12-1
 
 **Using `reagent-datatable` 0.10.0?** Its pages now count from 1 instead of 0, so code that
 names a page has to change. See the [migration notes](CHANGELOG.md#0101---2026-12-30).
+
+### Use reagent-graphql-api before its release
+
+`reagent-graphql-api` is not on Clojars yet. It comes with the next release after 0.11.0.
+Until then, point your app at a checkout of this repository. This example expects the
+checkout next to your app, so change the path if yours is elsewhere.
+
+```clojure
+{:deps {io.github.bangmodcloud/reagent-graphql-api
+        {:local/root "../reagent-toolkit/modules/reagent-graphql-api"}}}
+```
+
+It works beside the other libraries from Clojars, as none depends on another.
 
 ### Install from Git
 
@@ -78,7 +94,7 @@ dependency. This example pins the router to v0.9.0.
 
 All modules share the same `:git/url`. For another library, change both the dependency
 name and `:deps/root` to match its directory under [modules](modules). `reagent-datatable`
-is there from v0.10.0 on.
+is there from v0.10.0 on, and `reagent-graphql-api` from the release after v0.11.0 on.
 
 ### Add the Claude Code skill
 
@@ -150,8 +166,9 @@ The browser app requires a compatible Shop API backend, which is external to thi
 
 The modules share a version and release together. Each ships its own sources and
 dependency list, and none depends on another. The form and datatable libraries work with
-Reagent alone. The HTTP client can mirror results into [re-frame](https://day8.github.io/re-frame/),
-and the router publishes route state there when it starts.
+Reagent alone. The HTTP and GraphQL clients can mirror results into
+[re-frame](https://day8.github.io/re-frame/), and the router publishes route state there when
+it starts. The GraphQL client also keeps its connections in the re-frame app-db.
 
 The root [deps.edn](deps.edn) loads each module via `:local/root`, so edits under
 `modules/` are available to the REPL and tests without an install step.

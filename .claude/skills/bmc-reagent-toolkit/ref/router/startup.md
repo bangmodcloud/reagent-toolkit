@@ -49,7 +49,8 @@ The HTML needs `<div id="app"></div>`. Call `init!` once, as the build's `:init-
 1. **Declare endpoints and set auth hooks.** If pages call `bangmod.http-api.core`, require the
    namespaces that hold `defapi` from the startup namespace. A call to an undeclared endpoint
    throws `Endpoint not found: …`. Auth hooks, if the app has any, are set first in `init!`, see
-   [../http-api/auth.md](../http-api/auth.md).
+   [../http-api/auth.md](../http-api/auth.md). An app with GraphQL calls `graphql-api/make-api` here
+   too, see [../graphql-api/spec.md](../graphql-api/spec.md).
 2. **Register every table** with `router/register-routes`. With one table per feature, call it
    once for each. A table registered after `start!` is ignored until the next navigation, so its
    URL shows the default component on first load.

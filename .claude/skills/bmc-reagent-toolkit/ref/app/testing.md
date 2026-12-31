@@ -32,7 +32,7 @@ then run `npx shadow-cljs compile test` and `node target/node-tests.js`.
 
 | A test namespace requires | npm package it needs | Without it `node` stops with |
 | --- | --- | --- |
-| `bangmod.form.core`, `bangmod.router.core`, `bangmod.datatable.core`, or anything else that loads Reagent | `react` | `Cannot find module 'react'` |
+| `bangmod.form.core`, `bangmod.router.core`, `bangmod.datatable.core`, `bangmod.graphql-api.core`, or anything else that loads Reagent | `react` | `Cannot find module 'react'` |
 | `bangmod.http-api.core`, directly or through a view | `react` and `xmlhttprequest` | `Cannot find module 'xmlhttprequest'` |
 | Only `bangmod.http-api.sse` and `bangmod.http-api.retry` | Nothing | |
 

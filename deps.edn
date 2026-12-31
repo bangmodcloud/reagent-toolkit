@@ -2,10 +2,11 @@
 
  ;; The modules, wired locally. Editing `modules/reagent-form/src` shows up
  ;; immediately in the root REPL / test build — no install step in between.
- :deps {io.github.bangmodcloud/reagent-form      {:local/root "modules/reagent-form"}
-        io.github.bangmodcloud/reagent-http-api  {:local/root "modules/reagent-http-api"}
-        io.github.bangmodcloud/reagent-router    {:local/root "modules/reagent-router"}
-        io.github.bangmodcloud/reagent-datatable {:local/root "modules/reagent-datatable"}}
+ :deps {io.github.bangmodcloud/reagent-form        {:local/root "modules/reagent-form"}
+        io.github.bangmodcloud/reagent-http-api    {:local/root "modules/reagent-http-api"}
+        io.github.bangmodcloud/reagent-graphql-api {:local/root "modules/reagent-graphql-api"}
+        io.github.bangmodcloud/reagent-router      {:local/root "modules/reagent-router"}
+        io.github.bangmodcloud/reagent-datatable   {:local/root "modules/reagent-datatable"}}
 
  :aliases
  {;; clj -M:dev  — REPL with ClojureScript on the classpath

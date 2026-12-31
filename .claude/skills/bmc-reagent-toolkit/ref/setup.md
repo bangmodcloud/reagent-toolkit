@@ -15,13 +15,23 @@ when you add one of the libraries, and before the first change in an app that al
         io.github.bangmodcloud/reagent-datatable {:mvn/version "0.11.0"}}}
 ```
 
-The four libraries are on Clojars, share one version number, and none depends on another. Add only
-the ones the task needs.
+These four libraries are on Clojars. A fifth one, `reagent-graphql-api`, is newer. All share one
+version number, and none depends on another. Add only the ones the task needs.
+
+**`reagent-graphql-api` needs a version later than 0.11.0.** At 0.11.0 it does not exist, so
+`{:mvn/version "0.11.0"}` does not resolve. Use the version of the release that has it, for the
+other libraries too. Before that release, point at a checkout of the toolkit:
+
+```edn
+{:deps {io.github.bangmodcloud/reagent-graphql-api
+        {:local/root "../reagent-toolkit/modules/reagent-graphql-api"}}}
+```
 
 | Library | Arrives with it |
 | --- | --- |
 | `reagent-form` | Reagent 2.0.1, core.async 1.9.865 |
 | `reagent-http-api` | Reagent 2.0.1, re-frame 1.4.7, cljs-ajax 0.8.4, core.async 1.9.865 |
+| `reagent-graphql-api` | Reagent 2.0.1, re-frame 1.4.7, core.async 1.9.865, re-graph 0.2.0, cljs-http 0.1.49 |
 | `reagent-router` | Reagent 2.0.1, re-frame 1.4.7, bidi 2.1.6, pushy 0.3.8, `com.cemerick/url` 0.1.1 |
 | `reagent-datatable` | Reagent 2.0.1 |
 
@@ -39,6 +49,7 @@ uses.
 | Alias | Namespace |
 | --- | --- |
 | `http` | `bangmod.http-api.core` |
+| `graphql-api` | `bangmod.graphql-api.core` |
 | `form` | `bangmod.form.core` |
 | `form-api` | `bangmod.form.api` |
 | `router` | `bangmod.router.core` |
@@ -70,6 +81,8 @@ uses.
   keyword, so nothing else pulls that namespace into the build. Require every endpoint namespace
   from the startup namespace. Otherwise the first call throws
   `Endpoint not found: detail in API: projects`.
+- **A GraphQL API is different.** `graphql-api/make-api` opens a websocket, so call it in the startup
+  function and not at the top level of a namespace. See [spec.md](graphql-api/spec.md).
 - A route table holds its page components, so the namespace of a table requires the pages. A
   page must never require that namespace back. The build would fail with
   `Circular dependency detected`. A page names a route by keyword through `router/url-for` and

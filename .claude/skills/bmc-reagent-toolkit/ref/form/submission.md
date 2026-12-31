@@ -32,6 +32,7 @@ Build the `:on-submit` handler with `form/create-form-submission` and report the
 - `(outcome result)` returns what `dispatch` takes: nil for a success, else the string at
   `[:data :response :message]`, else `"Request failed."`. Adapt that path to the server's error
   bodies.
+- For a GraphQL mutation use the helpers in [mutation.md](../graphql-api/mutation.md) instead.
 
 ## The `dispatch` contract
 

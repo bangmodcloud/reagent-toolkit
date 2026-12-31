@@ -1,6 +1,6 @@
 ---
 name: bmc-reagent-toolkit
-description: Guide to the reagent-toolkit libraries bangmod.form, bangmod.http-api, bangmod.router and bangmod.datatable (io.github.bangmodcloud/reagent-form, reagent-http-api, reagent-router, reagent-datatable). Use it whenever you write, review, debug or migrate ClojureScript in an app that depends on them, even for a small change. It covers forms and validation, form submissions, HTTP requests, SSE streams, login sessions and tokens, routes and links, and data tables with pagination, filters or server-side pages. Read it before the first line of such code, because these libraries have rules that general Reagent knowledge gets wrong.
+description: Guide to the reagent-toolkit libraries bangmod.form, bangmod.http-api, bangmod.graphql-api, bangmod.router and bangmod.datatable (io.github.bangmodcloud/reagent-form, reagent-http-api, reagent-graphql-api, reagent-router, reagent-datatable). Use it whenever you write, review, debug or migrate ClojureScript in an app that depends on them, even for a small change. It covers forms and validation, form submissions, HTTP requests, SSE streams, GraphQL queries, mutations and subscriptions over HTTP or a websocket, login sessions and tokens, routes and links, and data tables with pagination, filters or server-side pages. Read it before the first line of such code, because these libraries have rules that general Reagent knowledge gets wrong.
 ---
 
 # reagent-toolkit for Reagent apps
@@ -20,7 +20,8 @@ miss.
 - The `api.md` files and the lists of error texts are for looking something up. Read the task
   file first. It does not need them.
 
-The files describe version 0.11.0. Paths are relative to this file.
+The files describe version 0.11.0. `bangmod.graphql-api` is newer: it needs a later version, and its
+files describe the first one that has it. Paths are relative to this file.
 
 ## Start here
 
@@ -48,6 +49,17 @@ The files describe version 0.11.0. Paths are relative to this file.
 - [Read an endpoint's state without sending a request](ref/http-api/shared-state.md)
 - [Every call and what it returns](ref/http-api/api.md)
 - [HTTP and SSE error texts and symptoms](ref/http-api/troubleshooting.md)
+
+## GraphQL: `bangmod.graphql-api.core`
+
+- [Declare an API: spec, options, what the server needs](ref/graphql-api/spec.md)
+- [Show the answer of a query: a shared list, one record, retry, refresh](ref/graphql-api/query.md)
+- [Send a mutation and read its own result, also from a form](ref/graphql-api/mutation.md)
+- [Show live data from a subscription](ref/graphql-api/subscription.md)
+- [Tokens, a change of user and sign-out](ref/graphql-api/auth.md)
+- [Websocket status, reconnects and pings](ref/graphql-api/connection.md)
+- [Every call and what it returns](ref/graphql-api/api.md)
+- [GraphQL error texts and symptoms](ref/graphql-api/troubleshooting.md)
 
 ## Forms: `bangmod.form.core` and `bangmod.form.api`
 

@@ -1,0 +1,18 @@
+{:paths ["src"]
+
+ :deps {reagent/reagent        {:mvn/version "2.0.1"}
+        re-frame/re-frame      {:mvn/version "1.4.7"}
+        org.clojure/core.async {:mvn/version "1.9.865"}
+
+        ;; Pinned: `bangmod.graphql-api.internal` uses `re-graph.internals`, which another
+        ;; release may change without notice. Read the diff of that namespace before moving up.
+        ;; The exclusions are what re-graph needs on the JVM only. In ClojureScript it uses
+        ;; cljs-http, goog.log and the browser's JSON.
+        re-graph/re-graph      {:mvn/version "0.2.0"
+                                :exclusions [re-graph.hato/re-graph.hato
+                                             cheshire/cheshire
+                                             org.clojure/tools.logging]}
+
+        ;; re-graph asks for 0.1.46, whose noencore redefines parse-long and parse-double, and
+        ;; every app would see the compiler's warnings about it.
+        cljs-http/cljs-http    {:mvn/version "0.1.49"}}}

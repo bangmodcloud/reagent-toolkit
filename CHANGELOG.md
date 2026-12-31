@@ -7,6 +7,30 @@ released at the same version number.
 
 ## [Unreleased]
 
+The other modules are unchanged, so upgrading them needs no code changes.
+
+### Added
+
+- **graphql-api:** a new module, `reagent-graphql-api`, for GraphQL over HTTP and websockets. It
+  brings re-frame and [re-graph](https://github.com/oliyh/re-graph), and works with servers that
+  speak the older `graphql-ws` subprotocol. See the [guide](docs/graphql-api.md).
+  - `make-api` declares an API. Queries, mutations and subscriptions are written as Clojure data,
+    and it throws for a mistake in one, naming the query and the field.
+  - `graphql-query` and `graphql-mutate` return a channel with the answer to that call.
+    `get-data-reaction` is a reaction of the latest answer, which all components share.
+  - `graphql-subscribe` follows live data. A component calls it once, when it mounts, and
+    `graphql-unsubscribe` when it unmounts. After a lost connection each subscription starts
+    again by itself, once, and its last answer stays on the page.
+  - `:query-id`, in a map before the API name, gives a call an answer of its own beside the shared
+    one: `(graphql-api/graphql-subscribe {:query-id [:stock id]} :shop :stock {:productId id})`.
+    Components can show different records of one subscription side by side. Those with the same id
+    share a subscription, and it ends when the last of them has gone.
+  - `set-auth-provider!` and `auth-changed!` keep the page as it is when the token is refreshed.
+    After a change of user, nothing of the user before is sent again.
+  - `ws-ready-reaction`, `last-close-reaction` and `online-reaction` show the connection, and
+    `reconnect!` opens it at once. Pings keep a quiet websocket open.
+- **docs:** the Claude skill covers the new module in `ref/graphql-api/`.
+
 ## [0.11.0] - 2026-12-31
 
 `reagent-http-api`, `reagent-router` and `reagent-datatable` are unchanged. Upgrading

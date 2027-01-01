@@ -5,8 +5,7 @@ Describe your GraphQL queries once as Clojure data, then use their answers in
 derefs what it gets back. Queries and mutations go over HTTP or a websocket. Subscriptions
 follow live data, and they come back by themselves after the connection was lost.
 
-> **Not on Clojars yet.** The library comes with the next release after 0.11.0. Until
-> then, [use it from a checkout](../README.md#use-reagent-graphql-api-before-its-release).
+The library is available from 0.11.1 on, see [Installation](../README.md#installation).
 
 [Write a spec](#write-a-spec) · [Refresh](#refresh-or-ask-for-something-else) ·
 [Mutations](#send-a-mutation) · [Live data](#show-live-data) · [Auth](#auth) ·

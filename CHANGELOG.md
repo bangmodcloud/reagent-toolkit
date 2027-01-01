@@ -7,7 +7,10 @@ released at the same version number.
 
 ## [Unreleased]
 
-The other modules are unchanged, so upgrading them needs no code changes.
+## [0.11.1] - 2027-01-02
+
+This version adds `reagent-graphql-api`. The other four modules are unchanged, so upgrading them
+needs no code changes.
 
 ### Added
 
@@ -391,7 +394,8 @@ No behaviour change: `internal/parse`, navigation and `url-for` are unchanged.
 - Initial extraction of `reagent-form`, `reagent-http-api` and `reagent-router`
   into a three-module repo.
 
-[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.9.1...v0.10.0

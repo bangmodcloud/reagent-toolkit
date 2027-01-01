@@ -78,7 +78,7 @@ A vector: the name, an optional map of options, then the fields.
 
 ## Rules
 
-- **Needs a version of the toolkit later than 0.11.0**, see [../setup.md](../setup.md).
+- **Needs 0.11.1 or later**, see [../setup.md](../setup.md).
 - **Put `defapi` at the top level of a namespace, and require that namespace from the startup
   namespace.** Views name the API by keyword, so nothing else loads it. Without it a call throws
   `Query, mutation or subscription not found: projects in API: work`.

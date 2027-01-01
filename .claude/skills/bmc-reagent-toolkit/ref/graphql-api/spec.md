@@ -72,7 +72,7 @@ A vector: the name, an optional map of options, then the fields.
 | Key of `:ws` | Required | Default | What it takes |
 | --- | --- | --- | --- |
 | `:url` | No | `/graphql-ws` on the page's host | Address, starting with `wss://` or `ws://`. |
-| `:sub-protocol` | No | `"graphql-ws"` | The protocol that the server speaks, this one or `"graphql-transport-ws"`. Needs a version later than 0.11.1. |
+| `:sub-protocol` | No | `"graphql-ws"` | The protocol that the server speaks, this one or `"graphql-transport-ws"`. Needs 0.11.2 or later. |
 | `:supported-operations` | No | `#{:subscribe :query :mutate}` | What goes over the websocket. The rest goes over HTTP. |
 | `:reconnect-timeout` | No | `5000` | Milliseconds until it connects again. |
 | `:connection-init-payload` | No | `{}` | Map sent first on every connection. Read once, when the websocket opens. `nil` sends none, or with `"graphql-transport-ws"` the message without a payload. |
@@ -113,7 +113,7 @@ A vector: the name, an optional map of options, then the fields.
   of the npm package `subscriptions-transport-ws`. The npm package `graphql-ws` speaks the other one,
   `"graphql-transport-ws"`, and so does Spring for GraphQL. With the wrong one the websocket never
   becomes ready.
-- `:sub-protocol` needs a version later than 0.11.1. In 0.11.1 it connects but sends the older
+- `:sub-protocol` needs 0.11.2 or later. In 0.11.1 it connects but sends the older
   messages, and the server closes with the code 4400.
 - The HTTP answer must have the type `application/json`. For a server that prefers
   `application/graphql-response+json`, set `:impl {:headers {"Accept" "application/json"}}`.

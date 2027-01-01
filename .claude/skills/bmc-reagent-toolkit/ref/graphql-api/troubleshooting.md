@@ -17,7 +17,7 @@ the query.
 | The server reports a syntax error, or closes the websocket with the code 4500 | A name in the spec has a hyphen. Use the server's camelCase name. | [spec.md](spec.md) |
 | `The server did not send a GraphQL answer.` | The answer is not `application/json`: set the `Accept` header in `:impl`. Or an event replaced app-db, and requests go to the address of the page: run it before the first call, and keep `:re-graph`. | [spec.md](spec.md) |
 | `The server did not answer in time.` | The status is -1. Nothing came within the `:timeout` of the spec, or the websocket dropped meanwhile. A mutation may have been done. | [mutation.md](mutation.md) |
-| The websocket is never ready: `Sent non-empty 'Sec-WebSocket-Protocol' header but no response was received`, or it closes at once with the code 1002 | The API and the server use different protocols. Set `:sub-protocol` in `:ws` to the one of the server. It needs a version later than 0.11.1. | [spec.md](spec.md) |
+| The websocket is never ready: `Sent non-empty 'Sec-WebSocket-Protocol' header but no response was received`, or it closes at once with the code 1002 | The API and the server use different protocols. Set `:sub-protocol` in `:ws` to the one of the server. It needs 0.11.2 or later. | [spec.md](spec.md) |
 | It closes with the code 4400, and `:sub-protocol` is set | The version is 0.11.1, which sends the older messages. Upgrade. | [upgrading.md](../app/upgrading.md) |
 | It closes with the code 4403, again and again | The server refuses the connection. Check `:connection-init-payload`. | [spec.md](spec.md) |
 | Two websockets are open, or old ones stay after a hot reload | `make-api` ran twice for one name. Use `defapi`. | [spec.md](spec.md) |

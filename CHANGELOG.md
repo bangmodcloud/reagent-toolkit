@@ -7,6 +7,10 @@ released at the same version number.
 
 ## [Unreleased]
 
+## [0.11.2] - 2027-01-02
+
+Only `reagent-graphql-api` has changed. Upgrading needs no code changes.
+
 ### Added
 
 - **graphql-api:** the newer websocket protocol, which the npm package `graphql-ws` speaks. Choose it
@@ -406,7 +410,8 @@ No behaviour change: `internal/parse`, navigation and `url-for` are unchanged.
 - Initial extraction of `reagent-form`, `reagent-http-api` and `reagent-router`
   into a three-module repo.
 
-[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/bangmodcloud/reagent-toolkit/compare/v0.10.0...v0.10.1

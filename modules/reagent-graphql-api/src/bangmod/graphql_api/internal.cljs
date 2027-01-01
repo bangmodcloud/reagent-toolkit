@@ -23,6 +23,10 @@
 ;; Every API with a websocket, added by `make-api`. The watches below act on all of them.
 (defonce ws-api-names (atom #{}))
 
+;; api-name -> {:options … :opened? true once its connection was made}. `make-api` makes it at once,
+;; and the first use of an API that `defapi` has declared does.
+(defonce ^:private a-apis (atom {}))
+
 ;; ===== auth =====
 
 ;; Optional provider fn returning {:token :user-id}, both possibly nil.
@@ -122,17 +126,35 @@
       (reconnect! api-name))))
 
 (defonce a-last-close (r/atom {}))
-;; api-name -> the websocket that already has the listener below
-(defonce ^:private ws-close-listeners (atom {}))
+;; the websockets that `watch-new-sockets!` has already seen
+(defonce ^:private known-sockets (js/WeakSet.))
 
-(defn- watch-close!
-  "Records the close code and reason of every new websocket. re-graph sets its own `onclose` and
-   drops the event, so this adds a listener beside it, on the socket re-graph keeps in app-db."
+(defn- send-connection-init!
+  "Sends the first message of a websocket, which tells the server who is connected. An explicit nil
+   as the payload sends none."
+  [ws {:keys [connection-init-payload] :or {connection-init-payload {}}}]
+  (when connection-init-payload
+    (.send ws (js/JSON.stringify (clj->js {:type    "connection_init"
+                                           :payload connection-init-payload})))))
+
+(defn- watch-new-sockets!
+  "Sends the connection_init on every new websocket of our own APIs, and records the code and reason
+   of its close. re-graph sets its own `onclose` and drops the event, so this adds a listener beside
+   it.
+
+   re-graph would send the init too, but in an event of its own, which re-frame handles after all
+   that are waiting by then: the subscriptions that go out again after a reconnect, or a call made
+   just as the websocket opened. The server would run those without the payload. Here nothing can
+   be earlier, because re-graph puts a websocket into app-db only when it has opened, and every other
+   message takes it from there in a later event."
   [db]
   (doseq [[api-name instance-state] (:re-graph db)]
     (let [ws (get-in instance-state [:ws :connection])]
-      (when (and ws (not (identical? ws (get @ws-close-listeners api-name))))
-        (swap! ws-close-listeners assoc api-name ws)
+      (when (and ws (not (.has known-sockets ws)))
+        (.add known-sockets ws)
+        ;; An instance that the app made itself is not in a-apis. re-graph sends the init of those.
+        (when-let [ws-options (get-in @a-apis [api-name :options :ws])]
+          (send-connection-init! ws ws-options))
         (.addEventListener ws "close"
                            (fn [event]
                              (swap! a-last-close assoc api-name
@@ -144,10 +166,6 @@
   (ratom/make-reaction (fn [] (get @a-last-close api-name))))
 
 ;; ===== opening an API =====
-
-;; api-name -> {:options … :opened? true once its connection was made}. `make-api` makes it at once,
-;; and the first use of an API that `defapi` has declared does.
-(defonce ^:private a-apis (atom {}))
 
 (declare connect!)
 
@@ -559,7 +577,7 @@
   (watch-network!)
   (when (compare-and-set! watching-sockets? false true)
     (add-watch rf-db/app-db ::watch-sockets (fn [_ _ _ db]
-                                              (watch-close! db)
+                                              (watch-new-sockets! db)
                                               (watch-ready! db)))
     (when (exists? js/document)
       (.addEventListener js/document "visibilitychange"
@@ -572,14 +590,14 @@
 
 (defn- re-graph-options
   "`options` for re-graph. Its own resuming is never wanted: it replays each subscription as first
-   sent, with the token of that time."
+   sent, with the token of that time. Nor is its connection_init, see `watch-new-sockets!`."
   [api-name {:keys [ws] :as options}]
   (-> options
       (dissoc :ping-interval-seconds)
       (assoc :instance-id api-name
              ;; nil has to be there: without the key re-graph connects to /graphql-ws, and
              ;; queries wait for that connection instead of using HTTP.
-             :ws (when ws (assoc ws :resume-subscriptions? false)))))
+             :ws (when ws (assoc ws :resume-subscriptions? false :connection-init-payload nil)))))
 
 (defn- declare-queries!
   "Throws for a spec that has a mistake, before anything is registered."

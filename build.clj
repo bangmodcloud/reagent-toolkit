@@ -25,7 +25,7 @@
    {:id "reagent-http-api"
     :description "Declarative HTTP/SSE API client for ClojureScript, with re-frame integration."}
    {:id "reagent-graphql-api"
-    :description "Declarative GraphQL client for Reagent over HTTP and websockets, with subscriptions that survive a reconnect."}
+    :description "Declarative GraphQL client for Reagent over HTTP and websockets, built on re-graph, with subscriptions that survive a reconnect."}
    {:id "reagent-router"
     :description "bidi + pushy routing for Reagent/re-frame single-page apps."}
    {:id "reagent-datatable"

@@ -6,12 +6,15 @@
 
         ;; Pinned: `bangmod.graphql-api.internal` uses `re-graph.internals`, which another
         ;; release may change without notice. Read the diff of that namespace before moving up.
-        ;; The exclusions are what re-graph needs on the JVM only. In ClojureScript it uses
-        ;; cljs-http, goog.log and the browser's JSON.
-        re-graph/re-graph      {:mvn/version "0.2.0"
+        ;; The first three exclusions are what re-graph needs on the JVM only. In ClojureScript it
+        ;; uses cljs-http, goog.log and the browser's JSON. The last two are REPL tools that the pom
+        ;; of 0.2.3 lists, although nothing in re-graph requires them.
+        re-graph/re-graph      {:mvn/version "0.2.3"
                                 :exclusions [re-graph.hato/re-graph.hato
                                              cheshire/cheshire
-                                             org.clojure/tools.logging]}
+                                             org.clojure/tools.logging
+                                             nrepl/nrepl
+                                             org.nrepl/incomplete]}
 
         ;; re-graph asks for 0.1.46, whose noencore redefines parse-long and parse-double, and
         ;; every app would see the compiler's warnings about it.

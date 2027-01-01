@@ -7,6 +7,18 @@ released at the same version number.
 
 ## [Unreleased]
 
+### Added
+
+- **graphql-api:** the newer websocket protocol, which the npm package `graphql-ws` speaks. Choose it
+  with `:sub-protocol "graphql-transport-ws"` in `:ws`. The default is still the older one. See
+  [What the server needs](docs/graphql-api.md#websocket).
+
+### Changed
+
+- **graphql-api:** re-graph 0.2.3 instead of 0.2.0. Apps that do not set `:sub-protocol` need no
+  changes. A message that is not JSON no longer throws an error, and a `ping` from the server is
+  answered with a `pong`.
+
 ## [0.11.1] - 2027-01-02
 
 This version adds `reagent-graphql-api`. The other four modules are unchanged, so upgrading them

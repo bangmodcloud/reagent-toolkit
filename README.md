@@ -154,7 +154,8 @@ The modules share a version and release together. Each ships its own sources and
 dependency list, and none depends on another. The form and datatable libraries work with
 Reagent alone. The HTTP and GraphQL clients can mirror results into
 [re-frame](https://day8.github.io/re-frame/), and the router publishes route state there when
-it starts. The GraphQL client also keeps its connections in the re-frame app-db.
+it starts. The GraphQL client is built on [re-graph](https://github.com/oliyh/re-graph), and
+also keeps its connections in the re-frame app-db.
 
 The root [deps.edn](deps.edn) loads each module via `:local/root`, so edits under
 `modules/` are available to the REPL and tests without an install step.

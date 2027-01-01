@@ -20,7 +20,7 @@ declared in [spec.md](spec.md) and has `:ws`. An app that shows no status needs 
 
 | Call | Value of the reaction |
 | --- | --- |
-| `(graphql-api/ws-ready-reaction :work)` | `true`, `false`, or `nil` for an API without `:ws`. `false` until the first connection is open. |
+| `(graphql-api/ws-ready-reaction :work)` | `true`, `false`, or `nil` for an API without `:ws`. `false` until the first connection is ready. |
 | `(graphql-api/last-close-reaction :work)` | `{:code 1006 :reason ""}`, or `nil` while no open connection was closed. It stays after a reconnect. |
 | `(graphql-api/online-reaction)` | `false` as soon as the browser reports that it is offline. Works for an API without `:ws` too. |
 
@@ -41,8 +41,9 @@ declared in [spec.md](spec.md) and has `:ws`. An app that shows no status needs 
   its `:timeout`, with the status -1. Keep them on HTTP with `:supported-operations #{:subscribe}`.
 - A push that the server sent while the connection was down is gone. The server must push the
   current state when a subscription starts.
-- **`last-close-reaction` stays nil while the server refuses the connection.** It records only
-  connections that were open. To see "never connected", test `(false? @ready?)`.
+- **`last-close-reaction` stays nil while no connection opens.** It records only connections that
+  were open, also one that the server then refuses, as the npm package `graphql-ws` does with the
+  code 4403. To see "never connected", test `(false? @ready?)`.
 - Test `ready?` with `false?`. `nil` means that the API has no websocket.
 - Being ready does not prove that the network works. A dead network can go unnoticed for a minute
   or more, so show `online-reaction` too.
@@ -83,7 +84,8 @@ Turn off the library's timer and call `reconnect!`. It does nothing while the we
 ## Pings
 
 Proxies close a websocket that is quiet for too long. The library sends
-`{"id":"keep-alive-ping","type":"ping"}` every 60 seconds on each API with `:ws`.
+`{"id":"keep-alive-ping","type":"ping"}` every 60 seconds on each API with `:ws`, and without the
+`id` if `:sub-protocol` is `"graphql-transport-ws"`.
 
 | Call | Effect |
 | --- | --- |
@@ -101,4 +103,5 @@ Proxies close a websocket that is quiet for too long. The library sends
 
 - Stop the server: the status appears and the pages keep their data. Start it: the status goes
   away and the data is current without a click.
-- The network tab shows one websocket, and one `start` for each subscription.
+- The network tab shows one websocket, and one `start` for each subscription, or `subscribe` with
+  `"graphql-transport-ws"`.

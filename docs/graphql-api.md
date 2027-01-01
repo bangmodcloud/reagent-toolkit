@@ -5,6 +5,10 @@ Describe your GraphQL queries once as Clojure data, then use their answers in
 derefs what it gets back. Queries and mutations go over HTTP or a websocket. Subscriptions
 follow live data, and they come back by themselves after the connection was lost.
 
+The library is built on [re-graph](https://github.com/oliyh/re-graph), which sends the requests
+and runs the websocket. This library adds the spec, the handles to deref, the tokens, and the
+restart of subscriptions after a lost connection. You do not call re-graph yourself.
+
 The library is available from 0.11.1 on, see [Installation](../README.md#installation).
 
 [Write a spec](#write-a-spec) · [Refresh](#refresh-or-ask-for-something-else) ·
@@ -286,7 +290,8 @@ spec.
 ```
 
 Without `:supported-operations`, queries and mutations use the websocket too, and `:http`
-is not used. The websocket opens with the first call that uses the API.
+is not used. The websocket opens with the first call that uses the API. If it never gets ready,
+check [which protocol your server speaks](#websocket).
 
 Then call `execute` in the component that shows the data, as for a query.
 
@@ -640,7 +645,9 @@ they have no `finally`.
 | `(online-reaction)` | `false` as soon as the browser knows that it is offline. The websocket may notice much later. |
 
 `last-close-reaction` does not count a connection that never opened, for example while the
-server is down. Use `ws-ready-reaction` to see that.
+server is down. Use `ws-ready-reaction` to see that. It does count a server that opens the
+connection and then refuses it. The npm package `graphql-ws`, for example, closes with the code
+4403. The library keeps trying in both cases.
 
 ### After a lost connection
 
@@ -683,7 +690,8 @@ running opens a second connection beside it.
 Many proxies close a websocket that is quiet for a while. So the library sends
 `{"id":"keep-alive-ping","type":"ping"}` every 60 seconds. Change the time with
 [`:ping-interval-seconds`](#configure-an-api). Your server may ignore this message or answer
-with an error. Neither disturbs anything.
+with an error. Neither disturbs anything. With [`"graphql-transport-ws"`](#websocket) the message
+has no `id`, and the server answers it.
 
 `stop-ping` ends the pings of one API, `start-ping` starts them again, and `ping-now` sends
 one at once.
@@ -745,9 +753,10 @@ Options in `:ws`:
 | Option | Required | Default | What it takes |
 | --- | --- | --- | --- |
 | `:url` | No | `/graphql-ws` on the page's host | The address, starting with `wss://` or `ws://`. |
+| `:sub-protocol` | No | `"graphql-ws"` | The [protocol that your server speaks](#websocket), this one or `"graphql-transport-ws"`. Needs a version later than 0.11.1. |
 | `:supported-operations` | No | `#{:subscribe :query :mutate}` | What uses the websocket. The rest uses HTTP. |
 | `:reconnect-timeout` | No | `5000` | Milliseconds to wait before connecting again. |
-| `:connection-init-payload` | No | `{}` | A map that the server gets as the first message of every connection. It is read once, when the API opens. |
+| `:connection-init-payload` | No | `{}` | A map that the server gets as the first message of every connection. It is read once, when the API opens. With `nil` there is no such message, but `"graphql-transport-ws"` requires it, so there it is sent without a payload. |
 
 ## API reference
 
@@ -829,13 +838,36 @@ Here `opts` comes first and `variables` last, and both may be left out. `opts` h
 
 ## What the server needs
 
-**HTTP.** The library sends a `POST` with a JSON body, `{"query": …, "variables": …}`. The
+### HTTP
+
+The library sends a `POST` with a JSON body, `{"query": …, "variables": …}`. The
 answer needs the header `Content-Type: application/json`. With another type, such as
 `application/graphql-response+json`, you get the text instead of the data. If your server
 prefers that one, ask for JSON with `:impl {:headers {"Accept" "application/json"}}`.
 
-**Websocket.** The server must speak the older protocol, whose subprotocol is named
-`graphql-ws`. It is the one of the npm package `subscriptions-transport-ws`. The newer
-`graphql-transport-ws`, which the npm package `graphql-ws` speaks, does not work: the
-connection is refused and `ws-ready-reaction` stays `false`. The package and the older
-protocol share a name, so check the server for the subprotocol.
+### Websocket
+
+There are two protocols for GraphQL over a websocket, and the API has to use the one that your
+server speaks. Without `:sub-protocol` it is the older one. This chooses the newer one:
+
+```clojure
+(def newer-ws
+  {:url          "wss://shop.example.com/graphql"
+   :sub-protocol "graphql-transport-ws"})
+```
+
+| `:sub-protocol` | Servers that speak it |
+| --- | --- |
+| `"graphql-ws"`, the default | Those with the npm package `subscriptions-transport-ws`, and [gqlgen](https://gqlgen.com/recipes/subscriptions/) |
+| `"graphql-transport-ws"` | Those with the npm package [`graphql-ws`](https://github.com/enisdenjo/graphql-ws), as [Apollo Server](https://www.apollographql.com/docs/apollo-server/data/subscriptions) and [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server/docs/features/subscriptions) use it, [Spring for GraphQL](https://docs.spring.io/spring-graphql/reference/transports.html), and gqlgen |
+
+- **The names are misleading.** The npm package `graphql-ws` does not speak `graphql-ws`. It
+  speaks `graphql-transport-ws`.
+- To find out which one your server speaks, look in its documentation for one of the two
+  packages, or for the name of the subprotocol. Or try both.
+- With the wrong one `ws-ready-reaction` stays `false`. Either the server refuses the connection,
+  and the browser's console says `Sent non-empty 'Sec-WebSocket-Protocol' header but no response
+  was received`. Or it accepts it and closes it at once, as `subscriptions-transport-ws` can do with
+  the code 1002.
+- The option needs a version later than 0.11.1. In 0.11.1 it connects, but the messages are still
+  the older ones, and the server closes the connection with the code 4400.

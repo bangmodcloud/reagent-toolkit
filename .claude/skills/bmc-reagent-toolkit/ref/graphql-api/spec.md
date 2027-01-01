@@ -72,9 +72,10 @@ A vector: the name, an optional map of options, then the fields.
 | Key of `:ws` | Required | Default | What it takes |
 | --- | --- | --- | --- |
 | `:url` | No | `/graphql-ws` on the page's host | Address, starting with `wss://` or `ws://`. |
+| `:sub-protocol` | No | `"graphql-ws"` | The protocol that the server speaks, this one or `"graphql-transport-ws"`. Needs a version later than 0.11.1. |
 | `:supported-operations` | No | `#{:subscribe :query :mutate}` | What goes over the websocket. The rest goes over HTTP. |
 | `:reconnect-timeout` | No | `5000` | Milliseconds until it connects again. |
-| `:connection-init-payload` | No | `{}` | Map sent first on every connection. Read once, when the websocket opens. |
+| `:connection-init-payload` | No | `{}` | Map sent first on every connection. Read once, when the websocket opens. `nil` sends none, or with `"graphql-transport-ws"` the message without a payload. |
 
 ## Rules
 
@@ -88,6 +89,9 @@ A vector: the name, an optional map of options, then the fields.
   such as the usual `:initialize-db`, deletes it. Dispatch such an event before the first call, and
   let every later event keep the keys it does not own. Without the key no error is raised: requests
   go to the address of the page and deliver its HTML.
+- **The library is built on re-graph and drives it itself.** Do not call `re-graph.core` functions
+  such as `re-init` for an API declared with `defapi` or `make-api`. `re-init` sends a second
+  `connection_init`, and with `"graphql-transport-ws"` the server closes the connection for that.
 - **Only the query itself takes options.** `:fn-args`, `:alias-of` or `:timeout` on a field below it
   makes `defapi` throw. For a field that needs arguments, declare a query of its own if the server
   has one.
@@ -105,8 +109,12 @@ A vector: the name, an optional map of options, then the fields.
 - With `:with-credentials?` true, a server on another host must name the page's origin in its CORS
   headers and allow credentials. `*` is refused by the browser. Set it to false if no cookie is
   needed.
-- The server must speak the older `graphql-ws` subprotocol, that of `subscriptions-transport-ws`.
-  With one that knows only `graphql-transport-ws` the connection never becomes ready.
+- **Set `:sub-protocol` to the protocol of the server.** The default `"graphql-ws"` is the older one,
+  of the npm package `subscriptions-transport-ws`. The npm package `graphql-ws` speaks the other one,
+  `"graphql-transport-ws"`, and so does Spring for GraphQL. With the wrong one the websocket never
+  becomes ready.
+- `:sub-protocol` needs a version later than 0.11.1. In 0.11.1 it connects but sends the older
+  messages, and the server closes with the code 4400.
 - The HTTP answer must have the type `application/json`. For a server that prefers
   `application/graphql-response+json`, set `:impl {:headers {"Accept" "application/json"}}`.
   Otherwise every call fails with `The server did not send a GraphQL answer.`

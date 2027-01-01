@@ -753,7 +753,7 @@ Options in `:ws`:
 | Option | Required | Default | What it takes |
 | --- | --- | --- | --- |
 | `:url` | No | `/graphql-ws` on the page's host | The address, starting with `wss://` or `ws://`. |
-| `:sub-protocol` | No | `"graphql-ws"` | The [protocol that your server speaks](#websocket), this one or `"graphql-transport-ws"`. Needs a version later than 0.11.1. |
+| `:sub-protocol` | No | `"graphql-ws"` | The [protocol that your server speaks](#websocket), this one or `"graphql-transport-ws"`. Needs 0.11.2 or later. |
 | `:supported-operations` | No | `#{:subscribe :query :mutate}` | What uses the websocket. The rest uses HTTP. |
 | `:reconnect-timeout` | No | `5000` | Milliseconds to wait before connecting again. |
 | `:connection-init-payload` | No | `{}` | A map that the server gets as the first message of every connection. It is read once, when the API opens. With `nil` there is no such message, but `"graphql-transport-ws"` requires it, so there it is sent without a payload. |
@@ -869,5 +869,5 @@ server speaks. Without `:sub-protocol` it is the older one. This chooses the new
   and the browser's console says `Sent non-empty 'Sec-WebSocket-Protocol' header but no response
   was received`. Or it accepts it and closes it at once, as `subscriptions-transport-ws` can do with
   the code 1002.
-- The option needs a version later than 0.11.1. In 0.11.1 it connects, but the messages are still
+- The option needs 0.11.2 or later. In 0.11.1 it connects, but the messages are still
   the older ones, and the server closes the connection with the code 4400.

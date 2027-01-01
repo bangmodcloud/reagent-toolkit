@@ -3,7 +3,7 @@
 Aliases: `http` = `bangmod.http-api.core`, `form` = `bangmod.form.core`, `form-api` = `bangmod.form.api`, `router` = `bangmod.router.core`, `dtable` = `bangmod.datatable.core`.
 
 What changed between versions, and what still applies in an app that stays on an older one. Read
-it when the project's `deps.edn` names a version other than 0.11.1, or when you move an app up.
+it when the project's `deps.edn` names a version other than 0.11.2, or when you move an app up.
 All libraries share one version number.
 
 ## What each version changed
@@ -27,7 +27,7 @@ making its change. In an app that stays below it, the old behavior still applies
 | 0.10.1 | `reagent-datatable` counted pages from 0. See below. |
 | 0.11.0 | `form-api/reset-form` did not exist. A form is cleared by changing the component's `:key`. |
 | 0.11.1 | `reagent-graphql-api` did not exist. Nothing else changed. See [setup.md](../setup.md). |
-| The first release after 0.11.1 | `graphql-api` worked only with servers that speak the older websocket protocol, `graphql-ws`. With `:sub-protocol "graphql-transport-ws"` the server closed the connection. See [spec.md](../graphql-api/spec.md). |
+| 0.11.2 | `graphql-api` worked only with servers that speak the older websocket protocol, `graphql-ws`. With `:sub-protocol "graphql-transport-ws"` the server closed the connection. See [spec.md](../graphql-api/spec.md). |
 
 When the app stays on its version, let that version's source decide. Each jar contains it, under
 `~/.m2/repository/io/github/bangmodcloud/<artifact>/<version>/`.

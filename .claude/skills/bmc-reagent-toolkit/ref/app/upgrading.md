@@ -27,6 +27,7 @@ making its change. In an app that stays below it, the old behavior still applies
 | 0.10.1 | `reagent-datatable` counted pages from 0. See below. |
 | 0.11.0 | `form-api/reset-form` did not exist. A form is cleared by changing the component's `:key`. |
 | 0.11.1 | `reagent-graphql-api` did not exist. Nothing else changed. See [setup.md](../setup.md). |
+| The first release after 0.11.1 | `graphql-api` worked only with servers that speak the older websocket protocol, `graphql-ws`. With `:sub-protocol "graphql-transport-ws"` the server closed the connection. See [spec.md](../graphql-api/spec.md). |
 
 When the app stays on its version, let that version's source decide. Each jar contains it, under
 `~/.m2/repository/io/github/bangmodcloud/<artifact>/<version>/`.

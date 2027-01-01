@@ -14,10 +14,12 @@ the query.
 | `… has an odd number of items in :fn-args` | An argument has no type. | [spec.md](spec.md) |
 | `Query spec must be a collection` | A bare keyword stands where a vector belongs. Write `[:version]`, and fields as `[:_props :id]`. | [spec.md](spec.md) |
 | `… is not a valid HTTP header field name` | A header name in `:impl` is a keyword. Use a string. | [spec.md](spec.md) |
-| The server reports a syntax error | A name in the spec has a hyphen. Use the server's camelCase name. | [spec.md](spec.md) |
+| The server reports a syntax error, or closes the websocket with the code 4500 | A name in the spec has a hyphen. Use the server's camelCase name. | [spec.md](spec.md) |
 | `The server did not send a GraphQL answer.` | The answer is not `application/json`: set the `Accept` header in `:impl`. Or an event replaced app-db, and requests go to the address of the page: run it before the first call, and keep `:re-graph`. | [spec.md](spec.md) |
 | `The server did not answer in time.` | The status is -1. Nothing came within the `:timeout` of the spec, or the websocket dropped meanwhile. A mutation may have been done. | [mutation.md](mutation.md) |
-| The websocket is never ready: `Sent non-empty 'Sec-WebSocket-Protocol' header but no response was received` | The server speaks only `graphql-transport-ws`. It must offer the older `graphql-ws` subprotocol. | [spec.md](spec.md) |
+| The websocket is never ready: `Sent non-empty 'Sec-WebSocket-Protocol' header but no response was received`, or it closes at once with the code 1002 | The API and the server use different protocols. Set `:sub-protocol` in `:ws` to the one of the server. It needs a version later than 0.11.1. | [spec.md](spec.md) |
+| It closes with the code 4400, and `:sub-protocol` is set | The version is 0.11.1, which sends the older messages. Upgrade. | [upgrading.md](../app/upgrading.md) |
+| It closes with the code 4403, again and again | The server refuses the connection. Check `:connection-init-payload`. | [spec.md](spec.md) |
 | Two websockets are open, or old ones stay after a hot reload | `make-api` ran twice for one name. Use `defapi`. | [spec.md](spec.md) |
 | A request goes out on every render, and the view stays on "Loading…" | `execute` is in the render body. Move it into a `with-let` binding. | [query.md](query.md) |
 | Retry or a refresh sends a request, but the view does not change | `execute` got the names and made a new handle. Pass it the handle of the view. | [query.md](query.md) |
@@ -51,6 +53,7 @@ With the calls by name, `graphql-query`, `graphql-subscribe` and `get-data-react
 ## Rules
 
 - Look at the websocket in the network tab first. Every `start` needs a `stop` with its id once the
-  page is gone, and an idle page sends no `start`.
+  page is gone, and an idle page sends no `start`. With `"graphql-transport-ws"` the two are called
+  `subscribe` and `complete`, in every file of this folder.
 - Do not repair a symptom with a second atom, a timer or `clear-subscription!` in a component. The
   file in the last column has the pattern that avoids it.

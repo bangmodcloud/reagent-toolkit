@@ -23,7 +23,7 @@ only the ones the task needs. `reagent-graphql-api` does not exist before 0.11.1
 | --- | --- |
 | `reagent-form` | Reagent 2.0.1, core.async 1.9.865 |
 | `reagent-http-api` | Reagent 2.0.1, re-frame 1.4.7, cljs-ajax 0.8.4, core.async 1.9.865 |
-| `reagent-graphql-api` | Reagent 2.0.1, re-frame 1.4.7, core.async 1.9.865, re-graph 0.2.0, cljs-http 0.1.49 |
+| `reagent-graphql-api` | Reagent 2.0.1, re-frame 1.4.7, core.async 1.9.865, re-graph 0.2.3 (0.2.0 in version 0.11.1), cljs-http 0.1.49 |
 | `reagent-router` | Reagent 2.0.1, re-frame 1.4.7, bidi 2.1.6, pushy 0.3.8, `com.cemerick/url` 0.1.1 |
 | `reagent-datatable` | Reagent 2.0.1 |
 

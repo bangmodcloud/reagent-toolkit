@@ -13,7 +13,10 @@
                         such as {:headers {…}}, or a function that returns one for each request
                 :ws   - {:url \"wss://…\"} gives it a websocket, which subscriptions need. Queries
                         and mutations use it too, unless :supported-operations #{:subscribe}
-                        leaves them to HTTP. :reconnect-timeout is the wait in ms before it
+                        leaves them to HTTP. :sub-protocol is the one that the server speaks,
+                        \"graphql-ws\" (default) or the newer \"graphql-transport-ws\".
+                        :connection-init-payload is a map that the server gets first on every
+                        connection (default {}). :reconnect-timeout is the wait in ms before it
                         connects again (default 5000). Without :ws the API uses HTTP only.
                 :ping-interval-seconds - seconds between the pings that keep an idle websocket
                         open (default 60). 0 or less sends none.

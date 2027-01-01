@@ -66,6 +66,8 @@
 ;; re-graph throws on that answer and drops the messages that wait behind it. With one it finds no
 ;; subscription and ignores it. No subscription can have this id: the ones made here end in "#"
 ;; and a number, and re-graph's own are letters and digits only.
+;; graphql-transport-ws has a ping of its own, without an id, and every server answers it. Some
+;; close the connection for a field that they do not expect.
 (def ^:private ping-message {:id "keep-alive-ping" :type "ping"})
 
 (def default-ping-interval-seconds 60)
@@ -84,7 +86,8 @@
       ;; closing socket and throw, and an exception here drops whatever else is waiting in
       ;; re-frame's queue, the reconnect included.
       (when (and ws (= (.-readyState ws) js/WebSocket.OPEN))
-        {::re-graph-internals/send-ws [ws ping-message]}))))
+        {::re-graph-internals/send-ws [ws (cond-> ping-message
+                                            (re-graph-internals/transport-ws? db) (dissoc :id))]}))))
 
 (defn stop-ping!
   [api-name]
@@ -130,36 +133,53 @@
 (defonce ^:private known-sockets (js/WeakSet.))
 
 (defn- send-connection-init!
-  "Sends the first message of a websocket, which tells the server who is connected. An explicit nil
-   as the payload sends none."
+  "Sends the first message of a websocket with the older protocol, which tells the server who is
+   connected. An explicit nil as the payload sends none."
   [ws {:keys [connection-init-payload] :or {connection-init-payload {}}}]
   (when connection-init-payload
     (.send ws (js/JSON.stringify (clj->js {:type    "connection_init"
                                            :payload connection-init-payload})))))
 
+(defn- close-replaced!
+  "Closes a websocket of graphql-transport-ws that another one has replaced while it was waiting for
+   its acknowledgement, as after a `reconnect!` at that moment. re-graph would take that one for the
+   new websocket's, send on it too early, and the server would close it. Without its `onclose`,
+   re-graph does not connect once more for it, and `watch-new-sockets!` does not report it."
+  [{ws :connection ready? :ready?}]
+  (when (and ws (not ready?) (= (.-readyState ws) js/WebSocket.OPEN))
+    (set! (.-onclose ws) nil)
+    (.close ws)))
+
 (defn- watch-new-sockets!
-  "Sends the connection_init on every new websocket of our own APIs, and records the code and reason
-   of its close. re-graph sets its own `onclose` and drops the event, so this adds a listener beside
-   it.
+  "Sends the connection_init on every new websocket of our own APIs that speaks the older protocol,
+   and records the code and reason of its close. re-graph sets its own `onclose` and drops the event,
+   so this adds a listener beside it.
 
    re-graph would send the init too, but in an event of its own, which re-frame handles after all
    that are waiting by then: the subscriptions that go out again after a reconnect, or a call made
    just as the websocket opened. The server would run those without the payload. Here nothing can
    be earlier, because re-graph puts a websocket into app-db only when it has opened, and every other
-   message takes it from there in a later event."
-  [db]
+   message takes it from there in a later event.
+
+   With graphql-transport-ws the init is re-graph's. Nothing but a ping can overtake it there,
+   because re-graph holds everything back until the server has acknowledged it. A second one would
+   make the server close the connection."
+  [old-db db]
   (doseq [[api-name instance-state] (:re-graph db)]
     (let [ws (get-in instance-state [:ws :connection])]
       (when (and ws (not (.has known-sockets ws)))
         (.add known-sockets ws)
         ;; An instance that the app made itself is not in a-apis. re-graph sends the init of those.
         (when-let [ws-options (get-in @a-apis [api-name :options :ws])]
-          (send-connection-init! ws ws-options))
+          (if (re-graph-internals/transport-ws? instance-state)
+            (close-replaced! (get-in old-db [:re-graph api-name :ws]))
+            (send-connection-init! ws ws-options)))
         (.addEventListener ws "close"
                            (fn [event]
-                             (swap! a-last-close assoc api-name
-                                    {:code   (.-code event)
-                                     :reason (.-reason event)})))))))
+                             (when (.-onclose ws)
+                               (swap! a-last-close assoc api-name
+                                      {:code   (.-code event)
+                                       :reason (.-reason event)}))))))))
 
 (defn last-close-reaction
   [api-name]
@@ -322,7 +342,7 @@
             reaction)))))
 
 (defn- queued?
-  "Whether re-graph holds the event with `id` back until its websocket is open."
+  "Whether re-graph holds the event with `id` back until its websocket is ready."
   [db id]
   (some (fn [[_ event]] (= id (:id event))) (get-in db [:ws :queue])))
 
@@ -342,7 +362,7 @@
       (queued? db id)
       {:db (without-queued db id)}
 
-      ;; At the moment when the websocket opens it is neither. re-graph has moved what it held back
+      ;; At the moment when the websocket is ready it is neither. re-graph has moved what it held back
       ;; to the end of re-frame's queue, and a stop sent now would overtake its start. The server
       ;; would then go on with it until the connection closes. So look once more, behind the start.
       (not again?)
@@ -576,8 +596,8 @@
   []
   (watch-network!)
   (when (compare-and-set! watching-sockets? false true)
-    (add-watch rf-db/app-db ::watch-sockets (fn [_ _ _ db]
-                                              (watch-new-sockets! db)
+    (add-watch rf-db/app-db ::watch-sockets (fn [_ _ old-db db]
+                                              (watch-new-sockets! old-db db)
                                               (watch-ready! db)))
     (when (exists? js/document)
       (.addEventListener js/document "visibilitychange"
@@ -590,14 +610,18 @@
 
 (defn- re-graph-options
   "`options` for re-graph. Its own resuming is never wanted: it replays each subscription as first
-   sent, with the token of that time. Nor is its connection_init, see `watch-new-sockets!`."
+   sent, with the token of that time. Its connection_init is wanted only with graphql-transport-ws,
+   see `watch-new-sockets!`."
   [api-name {:keys [ws] :as options}]
   (-> options
       (dissoc :ping-interval-seconds)
       (assoc :instance-id api-name
              ;; nil has to be there: without the key re-graph connects to /graphql-ws, and
              ;; queries wait for that connection instead of using HTTP.
-             :ws (when ws (assoc ws :resume-subscriptions? false :connection-init-payload nil)))))
+             :ws (when ws
+                   (cond-> (assoc ws :resume-subscriptions? false)
+                     (not (re-graph-internals/transport-ws? options))
+                     (assoc :connection-init-payload nil))))))
 
 (defn- declare-queries!
   "Throws for a spec that has a mistake, before anything is registered."
@@ -684,7 +708,7 @@
 
 (rf/reg-event-db
   ::forget-queued
-  ;; A request waits in re-graph's queue until its websocket is open. One whose caller was told that
+  ;; A request waits in re-graph's queue until its websocket is ready. One whose caller was told that
   ;; it had failed must not be sent after that, least of all a mutation.
   (re-graph-internals/interceptors)
   (fn [db {:keys [id]}]

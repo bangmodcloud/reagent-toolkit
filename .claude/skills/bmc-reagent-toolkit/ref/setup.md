@@ -9,23 +9,15 @@ when you add one of the libraries, and before the first change in an app that al
 ## Dependencies
 
 ```edn
-{:deps {io.github.bangmodcloud/reagent-form      {:mvn/version "0.11.0"}
-        io.github.bangmodcloud/reagent-http-api  {:mvn/version "0.11.0"}
-        io.github.bangmodcloud/reagent-router    {:mvn/version "0.11.0"}
-        io.github.bangmodcloud/reagent-datatable {:mvn/version "0.11.0"}}}
+{:deps {io.github.bangmodcloud/reagent-form        {:mvn/version "0.11.1"}
+        io.github.bangmodcloud/reagent-http-api    {:mvn/version "0.11.1"}
+        io.github.bangmodcloud/reagent-graphql-api {:mvn/version "0.11.1"}
+        io.github.bangmodcloud/reagent-router      {:mvn/version "0.11.1"}
+        io.github.bangmodcloud/reagent-datatable   {:mvn/version "0.11.1"}}}
 ```
 
-These four libraries are on Clojars. A fifth one, `reagent-graphql-api`, is newer. All share one
-version number, and none depends on another. Add only the ones the task needs.
-
-**`reagent-graphql-api` needs a version later than 0.11.0.** At 0.11.0 it does not exist, so
-`{:mvn/version "0.11.0"}` does not resolve. Use the version of the release that has it, for the
-other libraries too. Before that release, point at a checkout of the toolkit:
-
-```edn
-{:deps {io.github.bangmodcloud/reagent-graphql-api
-        {:local/root "../reagent-toolkit/modules/reagent-graphql-api"}}}
-```
+All five libraries are on Clojars. They share one version number, and none depends on another. Add
+only the ones the task needs. `reagent-graphql-api` does not exist before 0.11.1.
 
 | Library | Arrives with it |
 | --- | --- |
@@ -119,7 +111,7 @@ Put this in `.clj-kondo/config.edn`:
 - Before writing code, check the version in the project's `deps.edn`, the aliases it uses and
   what is already registered. Preserve its endpoint names, payloads, route keys and auth
   conventions.
-- If the version is not 0.11.0, let that version's source decide. Each jar contains its source
+- If the version is not 0.11.1, let that version's source decide. Each jar contains its source
   under `bangmod/`:
 
 ```text

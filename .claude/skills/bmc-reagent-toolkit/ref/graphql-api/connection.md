@@ -28,19 +28,17 @@ declared in [spec.md](spec.md) and has `:ws`. An app that shows no status needs 
 
 | Event | Reaction of the library |
 | --- | --- |
-| The websocket closes | `ws-ready-reaction` turns `false`. The slots keep their answers. |
+| The websocket closes | `ws-ready-reaction` and the `:connected?` of each live view turn `false`. Their `:data` stays. |
 | 5 seconds later, and every 5 seconds | It connects again. `:reconnect-timeout` in `:ws` changes the time. |
 | The browser is online again, or a hidden tab becomes visible | It connects at once if the websocket is down. |
 | The connection is back | Every subscription is sent again, once, with the current token. See [auth.md](auth.md). |
 
 ## Rules
 
-- **Do not subscribe again after a reconnect.** The library does it, for shared subscriptions and
-  for those with a `:query-id`. Another `graphql-subscribe` with an id would count as one more
-  caller, and the subscription would not end with its view.
-- **Queries and mutations are not sent again.** One that was on its way over the websocket is never
-  answered, and its channel never delivers. Wait with a timeout as in [mutation.md](mutation.md),
-  or keep them on HTTP with `:supported-operations #{:subscribe}`.
+- **Do not subscribe again after a reconnect.** The library does it. A second `execute` with the names
+  starts one more subscription, which nothing ends.
+- **Queries and mutations are not sent again.** One that was on its way over the websocket fails after
+  its `:timeout`, with the status -1. Keep them on HTTP with `:supported-operations #{:subscribe}`.
 - A push that the server sent while the connection was down is gone. The server must push the
   current state when a subscription starts.
 - **`last-close-reaction` stays nil while the server refuses the connection.** It records only
@@ -48,7 +46,9 @@ declared in [spec.md](spec.md) and has `:ws`. An app that shows no status needs 
 - Test `ready?` with `false?`. `nil` means that the API has no websocket.
 - Being ready does not prove that the network works. A dead network can go unnoticed for a minute
   or more, so show `online-reaction` too.
-- Create the reactions in `with-let`, not in the render body.
+- Create the reactions in `with-let`, not in the render body. `ws-ready-reaction` opens the websocket
+  if nothing has used the API yet.
+- For one live view, its own `:connected?` is enough. See [subscription.md](subscription.md).
 
 ## Decide yourself when to reconnect
 
@@ -62,7 +62,7 @@ Turn off the library's timer and call `reconnect!`. It does nothing while the we
 (def waits [5000 10000 30000])
 
 (defn keep-connected!
-  "Call once at startup, after a make-api with patient-ws as :ws."
+  "Call once at startup, for an API with patient-ws as its :ws."
   []
   (let [ready? (graphql-api/ws-ready-reaction :work)]
     (letfn [(check [attempts]
@@ -87,7 +87,7 @@ Proxies close a websocket that is quiet for too long. The library sends
 
 | Call | Effect |
 | --- | --- |
-| `:ping-interval-seconds 25` in `make-api` | Another interval. 0 or less sends none. |
+| `:ping-interval-seconds 25` in `defapi` | Another interval. 0 or less sends none. |
 | `(graphql-api/stop-ping :work)` | Stops them. |
 | `(graphql-api/start-ping :work)` | Starts them again at the interval of the API. Does nothing if that is 0 or less. |
 | `(graphql-api/ping-now :work)` | Sends one now. |

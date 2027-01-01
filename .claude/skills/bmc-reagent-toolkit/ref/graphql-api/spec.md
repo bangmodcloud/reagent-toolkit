@@ -1,9 +1,9 @@
-# Create a GraphQL API and write its spec
+# Declare a GraphQL API and write its spec
 
 Aliases: `graphql-api` = `bangmod.graphql-api.core`.
 
-Declare the queries, mutations and subscriptions of a server once, as data, and connect to it with
-one `graphql-api/make-api` at startup. Every other file of this folder needs this call.
+Declare the queries, mutations and subscriptions of a server once, as data, with
+`graphql-api/defapi`. Every other file of this folder needs this declaration.
 
 ```clojure
 (def work-spec
@@ -19,20 +19,17 @@ one `graphql-api/make-api` at startup. Every other file of this folder needs thi
                    [:_on :Project [:_props :id :name]]
                    [:_on :Person [:_props :id :email]]]
                   [:serverVersion]]
-   :mutation     [[:renameProject {:fn-args [:id :ID! :name :String!]}
+   :mutation     [[:renameProject {:fn-args [:id :ID! :name :String!] :timeout 30000}
                    [:_props :id :name]]]
    :subscription [[:projectChanged {:fn-args [:id :ID!]}
                    [:_props :id :name]]
                   [:notice [:_props :id :text]]]})
 
-(defn init-api!
-  "Call once at startup, before the first render."
-  []
-  (graphql-api/make-api :work
-    {:http {:url "/graphql"}
-     :ws   {:url (str "wss://" js/window.location.host "/graphql")
-            :supported-operations #{:subscribe}}}
-    work-spec))
+(graphql-api/defapi :work
+  {:http {:url "/graphql"}
+   :ws   {:url (str "wss://" js/window.location.host "/graphql")
+          :supported-operations #{:subscribe}}}
+  work-spec)
 ```
 
 The spec asks for these texts, among others. The name of a query is the operation name too.
@@ -57,8 +54,9 @@ A vector: the name, an optional map of options, then the fields.
 | --- | --- | --- | --- |
 | `:fn-args` | No | | Name and GraphQL type of each argument in turn. A list type is a string: `"[ID!]!"`. |
 | `:alias-of` | No | | The server's name, when the query has another name here. |
+| `:timeout` | No | `10000` | Milliseconds that `execute` and `raw-execute` wait for the answer. |
 
-## Options of `make-api`
+## Options of `defapi`
 
 | Option | Required | Default | What it takes |
 | --- | --- | --- | --- |
@@ -76,36 +74,34 @@ A vector: the name, an optional map of options, then the fields.
 | `:url` | No | `/graphql-ws` on the page's host | Address, starting with `wss://` or `ws://`. |
 | `:supported-operations` | No | `#{:subscribe :query :mutate}` | What goes over the websocket. The rest goes over HTTP. |
 | `:reconnect-timeout` | No | `5000` | Milliseconds until it connects again. |
-| `:connection-init-payload` | No | `{}` | Map sent first on every connection. Read once, at `make-api`. |
+| `:connection-init-payload` | No | `{}` | Map sent first on every connection. Read once, when the websocket opens. |
 
 ## Rules
 
 - **Needs a version of the toolkit later than 0.11.0**, see [../setup.md](../setup.md).
-- **Call `make-api` in the startup function, once for each API.** It is not like `http/defapi`: at
-  the top level of a namespace, or in a `^:dev/after-load` function, every hot reload would open
-  one more websocket and leave the old one open. After a change of the spec, reload the page.
-- **Call it before the first render.** Until then `get-data-reaction` returns nil, so a view that
-  derefs it throws `No protocol method IDeref.-deref defined for type null`, and a query throws
-  `Query not found: projects in API: work`.
+- **Put `defapi` at the top level of a namespace, and require that namespace from the startup
+  namespace.** Views name the API by keyword, so nothing else loads it. Without it a call throws
+  `Query, mutation or subscription not found: projects in API: work`.
+- The websocket opens with the first call that uses the API. A hot reload replaces the queries and
+  keeps the connection. New options need a reload of the page.
 - **The connection lives in the re-frame app-db, at `:re-graph`.** An event that returns a new db,
-  such as the usual `:initialize-db`, deletes it. Dispatch such an event before `make-api`, and let
-  every later event keep the keys it does not own. Without the key no error is raised: requests go
-  to the address of the page and deliver its HTML.
-- **Only the query itself takes options.** `:fn-args` or `:alias-of` on a field below it makes
-  `make-api` throw. For a field that needs arguments, declare a query of its own if the server
+  such as the usual `:initialize-db`, deletes it. Dispatch such an event before the first call, and
+  let every later event keep the keys it does not own. Without the key no error is raised: requests
+  go to the address of the page and deliver its HTML.
+- **Only the query itself takes options.** `:fn-args`, `:alias-of` or `:timeout` on a field below it
+  makes `defapi` throw. For a field that needs arguments, declare a query of its own if the server
   has one.
 - Give every argument a type. `[:id :ID! :name]` throws
   `… has an odd number of items in :fn-args`.
 - Write names as the server spells them, in camelCase: `:renameProject`, not `:rename-project`. A
   hyphen is a syntax error in GraphQL, which only the server reports.
 - Ask for the `:id` of everything that gets a React key.
-- **The answer uses the name from the spec**, also with `:alias-of`: `(:projectOwner data)`. Use an
-  alias to ask for other fields of the same server query. To show two records at the same time,
-  declare the query once and pass `:query-id`, see [subscription.md](subscription.md).
-- Without `:supported-operations`, queries and mutations use the websocket too. One that is on its
-  way when the connection drops is never answered. `#{:subscribe}` keeps them on HTTP.
+- Use `:alias-of` to ask for other fields of the same server query. To show two records at the same
+  time, declare the query once and call it twice.
+- Without `:supported-operations`, queries and mutations use the websocket too, and one that is on
+  its way when the connection drops fails after its `:timeout`. `#{:subscribe}` keeps them on HTTP.
 - **Header names are strings**, `{"X-Tenant" "7"}`. With a keyword the request is never sent, and
-  its channel never delivers.
+  the call fails after its `:timeout`.
 - With `:with-credentials?` true, a server on another host must name the page's origin in its CORS
   headers and allow credentials. `*` is refused by the browser. Set it to false if no cookie is
   needed.
@@ -113,7 +109,7 @@ A vector: the name, an optional map of options, then the fields.
   With one that knows only `graphql-transport-ws` the connection never becomes ready.
 - The HTTP answer must have the type `application/json`. For a server that prefers
   `application/graphql-response+json`, set `:impl {:headers {"Accept" "application/json"}}`.
-  Otherwise the answer is a string and every `(:data answer)` is nil.
+  Otherwise every call fails with `The server did not send a GraphQL answer.`
 
 ## Check
 

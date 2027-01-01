@@ -1,121 +1,105 @@
 # Show the answer of a GraphQL query
 
-Aliases: `graphql-api` = `bangmod.graphql-api.core`, `a` = `clojure.core.async`, `r` = `reagent.core`.
+Aliases: `graphql-api` = `bangmod.graphql-api.core`, `r` = `reagent.core`.
 
-Two views: a list that every caller asks for in the same way, read from the shared slot, and one
-record, read from the channel of its own call. Also covers refresh, retry and polling. The API
-`:work` is declared in [spec.md](spec.md).
+A view that sends one query when it mounts and shows loading, the data, or an error with a retry
+button. Also covers a search, a refresh and polling. The API `:work` is declared in
+[spec.md](spec.md).
 
 ```clojure
-(defn error-text
-  "`errors` is a list of maps, or one map for an error outside the answer."
-  [errors]
-  (or (:message (first errors)) "Could not load."))
-
-(defn project-list []
-  (r/with-let [load!    #(graphql-api/graphql-query :work :projects)
-               _        (load!)
-               projects (graphql-api/get-data-reaction :work :query :projects)]
-    (let [{:keys [data errors] :as answer} @projects]
+(defn project-info [id]
+  (r/with-let [project (graphql-api/execute :work :project {:params {:id id}})]
+    (let [{:keys [success? data error] :as answer} @project]
       (cond
         (nil? answer) [:p "Loading…"]
-        errors        [:div
-                       [:p {:role "alert"} (error-text errors)]
-                       [:button {:type "button" :on-click #(load!)} "Retry"]]
-        :else         [:ul (for [{:keys [id name]} (:projects data)]
-                             ^{:key id} [:li name])]))))
-
-(defn project-info [id]
-  (r/with-let [result (r/atom nil)
-               _      (a/take! (graphql-api/graphql-query :work :project {:id id})
-                               #(reset! result %))]
-    (let [{:keys [data errors] :as answer} @result
-          project (:project data)]
-      (cond
-        (nil? answer)  [:p "Loading…"]
-        errors         [:p {:role "alert"} (error-text errors)]
-        (nil? project) [:p "Not found."]
-        :else          [:h1 (:name project)]))))
+        (some? data)  [:div
+                       [:h1 (:name data)]
+                       (when error [:p {:role "alert"} (:message error)])]
+        success?      [:p "Not found."]
+        :else         [:div
+                       [:p {:role "alert"} (:message error)]
+                       [:button {:type "button" :on-click #(graphql-api/execute project)}
+                        "Retry"]]))
+    (finally (graphql-api/unsubscribe! project))))
 
 (defn project-page [id]
   ^{:key id} [project-info id])
+
+(defn compare-page [id other-id]
+  [:<> [project-page id] [project-page other-id]])
 ```
 
-| Answer | When |
+| `@project` | When |
 | --- | --- |
-| `nil` | The slot has no answer yet. A channel never delivers nil for a normal answer. |
-| `{:data {:projects […]}}` | Success. The key below `:data` is the query name from the spec. |
-| `{:data {…} :errors [{:message "…"}]}` | The query failed, at least in part. |
-| `{:errors [{:message "…" :extensions {:status 500}}]}` | The HTTP request failed. The status is 0 for a network error and -1 for a timeout. |
-| `{:errors {:message "…"}}` | Over a websocket: the server could not run the query at all. |
+| `nil` | No answer yet. |
+| `{:success? true :data {:id "1" :name "…"}}` | Success. `:data` is the value of the query, without its name around it. |
+| `{:success? true :data nil}` | The server has no such record. |
+| `{:success? false :error {:message "…" :errors […]}}` | Failed with nothing to show. |
+| `{:success? false :error {…} :data {…}}` | The server answered in part, or a later refresh failed and `:data` is the last good one. |
 
-## Which one to use
-
-| The query | Read |
-| --- | --- |
-| Has no variables, or the whole app always passes the same ones | The slot. All readers share one answer and one refresh. |
-| Has an ID, a filter or a page number | The channel of the call. |
-| Has an ID, and several views show the same record | A slot with `:query-id`, see below. |
-| Returns data of the signed-in user, and the app signs out without loading a page | The channel of the call. |
+`:error` is always a map. `:message` is always a text, `:errors` is the list from the server, and
+`:status` is there when the request itself failed: the HTTP status, 0 for a network error, -1 for a
+timeout.
 
 ## Rules
 
-- **Call `graphql-query` in an `r/with-let` binding, never in the render body.** In the body every
-  render sends a request, and every new answer renders again.
-- **The slot holds the answer that arrived last, not the one asked for last.** Ask for project 1,
-  then for project 2, and a slow answer for 1 ends in the slot. So a view of one record reads its
-  own channel, as `project-info` does. Each channel gets the answer of its own call.
-- The slot also keeps the answer from before: a view that mounts again shows the old one until the
-  new one arrives. That is wanted for `project-list` and wrong for a record.
-- `with-let` does not run again when arguments change. Key the owner, as `project-page` does, or
-  the view keeps the first record.
-- Test `(nil? answer)` for loading, then `errors`, then the data. A record that does not exist is
-  usually `{:data {:project nil}}`, which is neither.
-- **`:errors` can be a map.** `(:message (first errors))` is nil then, so always give a fallback
-  text. Do not call `(map :message errors)`.
-- Take from the channel once. It delivers one answer and never closes.
-- The channel may never deliver: an HTTP request has no time limit unless `:impl` has a
-  `:timeout`, and a query over a websocket is lost when the connection drops. A view stays on
-  "Loading…" then. Leave queries on HTTP with `:supported-operations #{:subscribe}` and set a
-  `:timeout`.
-- To refresh, call `graphql-query` again and ignore what it returns. Every reader of the slot
-  updates. The old answer stays until the new one is there, and a failure replaces it.
-- `get-data-reaction` sends nothing. It returns nil for a name that is not declared.
-- Variables are a map from argument name to value: `{:id 1 :filter {:open true}}`. A keyword value
-  is sent as its name, which is right for an enum.
-- A name that is not in the spec throws `Query not found: projets in API: work` at the call.
-- Never copy a slot into another atom or into app-db. To read answers from app-db, call
-  `(graphql-api/init)` once at startup. It mirrors them to
-  `[:_graphql-api :data :work :query :projects]`, and an answer with an id to
-  `[:_graphql-api :by-id :work :query :project [:project id]]`.
+- **Call `(execute api query opts)` in an `r/with-let` binding, never in the render body.** In the
+  body every render sends a request and starts with an empty handle, so the view stays on "Loading…"
+  and asks without end.
+- **Call `execute` with the handle to ask again**, `(graphql-api/execute project)`. The view that
+  holds the handle updates. With the names instead, `(graphql-api/execute :work :project …)`, you get
+  a new handle that no view shows.
+- To refresh a view from elsewhere, pass it a function or the handle itself, as `:on-saved` in
+  [mutation.md](mutation.md) does.
+- **Each call has an answer of its own.** So `compare-page` shows two records of one query, and no
+  other component can change what a view shows.
+- `with-let` does not run again when arguments change. Key the owner, as `project-page` does, or the
+  view keeps the first record.
+- Variables go into `:params`, a map from argument name to value. A keyword value is sent as its
+  name, which is right for an enum.
+- Test `(nil? answer)` for loading. `:data` is nil for a record that does not exist.
+- Test `data` before `success?`, as the example does, or a failed refresh takes the page away.
+- While a later request runs, the handle keeps its value. It does not go back to nil.
+- The latest call wins, in any arrival order. Older answers are dropped.
+- **An answer always comes.** After 10 seconds without one the call fails with the status -1. Change
+  the time with `:timeout` in the spec. Write no timeout of your own.
+- Failures are not retried by themselves.
+- A query needs no cleanup, so the `finally` is optional here: `unsubscribe!` does nothing for it. It
+  is required for a [subscription](subscription.md).
+- Render from `@project`. Never copy it into another atom or into app-db. A copy does not follow the
+  retry.
+- A name that is not in the spec throws at the call:
+  `Query, mutation or subscription not found: projets in API: work`.
+- An `:accessToken` in the spec is filled in by the library, see [auth.md](auth.md).
+- For one answer that views far apart read, see [by-name.md](by-name.md).
 
-## One record in several places
+## Ask for something else
 
 ```clojure
-(defn load-project! [id]
-  (graphql-api/graphql-query {:query-id [:project id]} :work :project {:id id}))
-
-(defn project-name [id]
-  (r/with-let [project (graphql-api/get-data-reaction {:query-id [:project id]}
-                                                      :work :query :project)]
-    [:span (get-in @project [:data :project :name] "…")]))
+(defn project-search []
+  (r/with-let [found (graphql-api/execute :work :search {:params {:text ""}})]
+    (let [{:keys [data error]} @found]
+      [:div
+       [:input {:type "search" :aria-label "Search"
+                :on-change #(graphql-api/execute found {:params {:text (.. % -target -value)}})}]
+       (when error [:p {:role "alert"} (:message error)])
+       [:ul (for [{:keys [id name email]} data]
+              ^{:key id} [:li (or name email)])]])))
 ```
 
-- **`:query-id` does not save a request.** Each call sends one. The id only gives the answer a slot
-  of its own, and the channel delivers it as well. So one owner calls `load-project!`, in a
-  `with-let` binding, and the others only read.
-- Put every variable except `:accessToken` into the id, and key the readers when `id` can change.
-- **The slot stays until `clear-cache!`**, also after every view has unmounted. Do not make ids from
-  a search text or from anything else without end.
+- The results stay until the new ones are there, and typing fast never ends with older ones.
+- `:params` is replaced as a whole. Repeat the ones that stay.
+- After a call with other `:params` that fails, `:data` is gone. It would belong to something else.
+- If a page must not show the previous record while the next one loads, key it instead.
 
 ## Ask again every few seconds
 
 ```clojure
 (defn polled-projects []
-  (r/with-let [load! #(graphql-api/graphql-query :work :projects)
-               _     (load!)
-               timer (js/setInterval load! 30000)]
-    [project-list]
+  (r/with-let [projects (graphql-api/execute :work :projects)
+               timer    (js/setInterval #(graphql-api/execute projects) 30000)]
+    [:ul (for [{:keys [id name]} (:data @projects)]
+           ^{:key id} [:li name])]
     (finally (js/clearInterval timer))))
 ```
 

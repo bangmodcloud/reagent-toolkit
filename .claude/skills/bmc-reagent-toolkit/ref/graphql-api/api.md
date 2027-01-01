@@ -9,31 +9,25 @@ code open the task file named in the last table.
 
 | Requirement | Use |
 | --- | --- |
-| An answer that the whole app shares | `graphql-query` in `with-let`, then deref `get-data-reaction` |
-| The answer of this one call | Take once from the channel of `graphql-query` or `graphql-mutate` |
-| Live data | `graphql-subscribe` with `:query-id` in `with-let`, `graphql-unsubscribe` in its `finally` |
-| Live data that exists once and that many views read | `graphql-subscribe` without `:query-id`, in one view near the root |
-| One answer for each record, read in several places | `graphql-query` with `:query-id`, then `get-data-reaction` with the same |
-| Read an answer without sending anything | `get-data-reaction` |
+| A view that shows a query or live data | `execute` in `with-let`, `unsubscribe!` in its `finally` |
+| Refresh that view, or ask for something else | `execute` with the handle |
+| The result of one action, such as a mutation | Take once from the channel of `raw-execute` |
+| Live data that no component owns | `subscribe`, and keep the handle |
+| One answer that views far apart read | The calls by name below |
 
 ## Calls
 
-`api` and `q` are keywords. `type` is `:query`, `:mutation` or `:subscription`. `opts` and
-`variables` are optional maps. **`opts` comes first**, and `{:query-id id}` is its only option.
+`api` and `q` are keywords, and `opts` is an optional map.
 
 | Call | What it does and returns |
 | --- | --- |
-| `(graphql-api/make-api api options spec)` | Declares the API and opens its websocket, if it has `:ws`. Call it once at startup and ignore what it returns. |
-| `(graphql-api/graphql-query opts api q variables)` | Sends the query, on every call. Returns a channel that delivers one answer and never closes. The slot gets the answer too. |
-| `(graphql-api/graphql-mutate opts api q variables)` | The same for a mutation. |
-| `(graphql-api/graphql-subscribe opts api q variables)` | Starts the subscription. Sends nothing for equal variables, else replaces it and empties the slot. With an id it adds a caller. Ignore what it returns. |
-| `(graphql-api/graphql-unsubscribe opts api q)` | With an id: removes a caller, and the last one ends the subscription and removes the slot. Without: ends it for everyone, and the slot keeps the last push. |
-| `(graphql-api/get-data-reaction opts api type q)` | Returns a reaction of the slot, or nil for a name that is not declared. Sends nothing. |
-| `(graphql-api/resubscribe! opts api q)` | Ends and starts it with the same variables. The slot keeps its value meanwhile. |
-| `(graphql-api/subscribed-variables opts api q)` | Returns the variables it runs with, or nil. nil too while the websocket is down. |
-| `(graphql-api/on-next-push! opts api q timeout-ms f)` | Calls `(f push)` once for the next push, or `(f nil)`. Returns nil. |
-| `(graphql-api/clear-subscription! opts api q)` | Ends it, empties the slot and forgets the variables. With an id it forgets the callers too, so use it for shared slots. |
-| `(graphql-api/clear-cache!)` | Empties every slot of every API. Subscriptions keep running. |
+| `(graphql-api/defapi api options spec)` | Declares the API. Opens nothing until the first use. Returns nil. |
+| `(graphql-api/execute api q opts)` | Sends a query or a mutation, or starts a subscription. Returns a new handle to deref. |
+| `(graphql-api/execute handle opts)` | The same call again. `opts` replaces what it names, the rest stays. Returns the handle. Does nothing after `unsubscribe!`. |
+| `(graphql-api/raw-execute api q opts)` | Sends a query or a mutation. Returns a channel that always delivers one result and never closes. |
+| `(graphql-api/subscribe api q opts)` | `execute` for subscriptions only. |
+| `(graphql-api/unsubscribe! handle)` | Ends the subscription of this handle, for good. Nothing for a query, for nil or the second time. Returns nil. |
+| `(graphql-api/clear-cache!)` | Empties every handle and every answer by name, of every API. Subscriptions keep running. |
 | `(graphql-api/set-auth-provider! f)` | `f` is `(fn [] {:token … :user-id …})`. nil removes it. Returns nil. |
 | `(graphql-api/auth-changed!)` | Sends running subscriptions again with the new token. Returns nil. |
 | `(graphql-api/ws-ready-reaction api)` | Reaction of `true`, `false` or `nil`. |
@@ -41,12 +35,35 @@ code open the task file named in the last table.
 | `(graphql-api/online-reaction)` | Reaction of `true` or `false`. |
 | `(graphql-api/reconnect! api)` | Connects now if the websocket is not ready. |
 | `graphql-api/disabled-auto-reconnect-timeout-ms` | Value for `:reconnect-timeout` that turns off the library's own reconnects. |
-| `(graphql-api/start-ping api)` | Starts the pings, or starts them anew. |
-| `(graphql-api/stop-ping api)` | Stops them. Returns nil. |
-| `(graphql-api/ping-now api)` | Sends one ping. |
-| `(graphql-api/init)` | Mirrors every slot into app-db, at `[:_graphql-api :data api type q]`, or `[:_graphql-api :by-id api type q id]` with an id. Optional, call once at startup. |
+| `(graphql-api/start-ping api)`, `(graphql-api/stop-ping api)`, `(graphql-api/ping-now api)` | Start the pings anew, stop them, send one. |
+| `(graphql-api/init)` | Mirrors the answers by name into app-db, at `[:_graphql-api :data api type q]`, or `[:_graphql-api :by-id api type q id]`. Handles are not mirrored. Optional, call once at startup. |
 
-The options of `make-api` and the form of a spec are in [spec.md](spec.md).
+| Option in `opts` | Required | Default | What it takes |
+| --- | --- | --- | --- |
+| `:params` | For arguments the server requires | | Map from argument name to value. |
+| `:on-message` | No | | `(fn [data])` for each push with data. Subscriptions only. |
+| `:on-error` | No | | `(fn [error])` for the `:error` map of a push. Subscriptions only. |
+| `:type` | When the spec has the name under several types | | `:query`, `:mutation` or `:subscription`. |
+
+The options of `defapi` and the form of a spec are in [spec.md](spec.md).
+
+## Calls by name
+
+Here `opts` is `{:query-id id}` and **comes first**, and `variables` is a map that comes last. Both are
+optional. `type` is `:query`, `:mutation` or `:subscription`.
+
+| Call | What it does and returns |
+| --- | --- |
+| `(graphql-api/make-api api options spec)` | `defapi` that opens the websocket at once. A second call opens another one. |
+| `(graphql-api/graphql-query opts api q variables)` | Sends the query. Returns a channel with the server's answer, which may never come. |
+| `(graphql-api/graphql-mutate opts api q variables)` | The same for a mutation. |
+| `(graphql-api/graphql-subscribe opts api q variables)` | Starts the subscription. Sends nothing for equal variables, else replaces it and empties the answer. With an id it adds a caller. |
+| `(graphql-api/graphql-unsubscribe opts api q)` | With an id: removes a caller, and the last one ends the subscription and removes the answer. Without: ends it for everyone, and the answer stays. |
+| `(graphql-api/get-data-reaction opts api type q)` | Returns a reaction of the answer, or nil for a name that is not declared. Sends nothing. |
+| `(graphql-api/resubscribe! opts api q)` | Ends and starts it with the same variables. The answer stays meanwhile. |
+| `(graphql-api/subscribed-variables opts api q)` | Returns the variables it runs with, or nil. nil too while the websocket is down. |
+| `(graphql-api/on-next-push! opts api q timeout-ms f)` | Calls `(f push)` once for the next push, or `(f nil)`. Returns nil. |
+| `(graphql-api/clear-subscription! opts api q)` | Ends it, empties the answer and forgets the variables. With an id it forgets the callers too. |
 
 ## What throws
 
@@ -54,53 +71,25 @@ All of these throw at the call.
 
 | Message | Thrown by | Cause |
 | --- | --- | --- |
-| `Query not found: <q> in API: <api>` | `graphql-query` | The spec has no such query, or `make-api` has not run. |
-| `Mutation not found: <q> in API: <api>` | `graphql-mutate` | The same for a mutation. |
-| `Subscription not found: <q> in API: <api>` | `graphql-subscribe` | The same for a subscription. |
-| `graphql-api: the field <f> of the query <q> has :fn-args. Only the query itself can take arguments.` | `make-api` | `:fn-args` below the top of a query. |
-| `graphql-api: the field <f> of the query <q> has :alias-of. Only the query itself can have an alias.` | `make-api` | `:alias-of` below the top. |
-| `graphql-api: the query <q> has an odd number of items in :fn-args, […]. Each argument is a name followed by its type.` | `make-api` | A type is missing. |
-| `Query spec must be a collection` | `make-api` | A query or field is a bare keyword. Write `[:version]`, or list fields after `:_props`. |
-
-No other call throws for a name that is not declared. `get-data-reaction` returns nil, and the
-rest does nothing.
-
-## What a slot holds
-
-Without `opts`, with `{}` or with a nil id there is one shared slot for each `[api type q]`, whatever
-the variables and whoever is signed in. `{:query-id id}` is a slot of its own beside it.
-
-| | Query or mutation | Subscription |
-| --- | --- | --- |
-| Before the first answer | nil | nil |
-| Written by | Every answer, in the order of **arrival** | Every push of the current subscription |
-| Emptied by | `clear-cache!` | `clear-cache!`, `clear-subscription!`, other variables, a reconnect after a change of user |
-| Removed with an id | Only by `clear-cache!`, never by an unmount | With its last caller |
-| Other variables | The old answer stays until the next one arrives | nil until the first push |
-| A late answer of an older call | Overwrites the slot | Dropped |
-| Lost connection | An answer on its way over the websocket never arrives | Keeps its value, starts again by itself |
-| After an error | `{:errors …}` replaces the last good answer | The same |
-
-An answer is `{:data {q …}}`, `{:errors …}` or both. The shapes are in [query.md](query.md).
-
-## Rules
-
-- **Use the same `opts` in every call about one slot.** `{:query-id [:project 1]}` and
-  `{:query-id [:project "1"]}` are two slots.
-- An id belongs to one `api` and `q`. The same id under another name is another slot.
-- **`graphql-subscribe` with an id and `graphql-unsubscribe` come in pairs**, one of each for every
-  mount.
-- **Ids of queries and mutations pile up**, one slot for each, until `clear-cache!`. Do not make ids
-  from a search text.
+| `Query, mutation or subscription not found: <q> in API: <api>` | `execute` | The spec has no such name, or the namespace with `defapi` is not loaded. |
+| `Query or mutation not found: <q> in API: <api>` | `raw-execute` | The same. |
+| `Query not found: …`, `Mutation not found: …`, `Subscription not found: …` | `graphql-query`, `graphql-mutate`, `graphql-subscribe` and `subscribe` | The same for one type. |
+| `<q> in API: <api> is declared as a query and subscription. Pass {:type :query} …` | `execute`, `raw-execute` | Two types have the name. Pass `:type`, or rename one with `:alias-of`. |
+| `<q> in API: <api> is a subscription, not a query or mutation. Use execute for it.` | `raw-execute` | The wrong call. `subscribe` has the same for a query. |
+| `<q> in API: <api> is a subscription, and the API has no websocket. …` | `execute`, `subscribe` | No `:ws` in the options. |
+| `graphql-api: the field <f> of the query <q> has :fn-args. …` | `defapi`, `make-api` | An option below the top of a query. The same for `:alias-of` and `:timeout`. |
+| `graphql-api: the query <q> has an odd number of items in :fn-args, […]. …` | `defapi`, `make-api` | A type is missing. |
+| `Query spec must be a collection` | `defapi`, `make-api` | A query or field is a bare keyword. Write `[:version]`, or list fields after `:_props`. |
 
 ## Where to read more
 
 | Topic | File |
 | --- | --- |
 | Declare an API, options, server requirements | [spec.md](spec.md) |
-| Show an answer | [query.md](query.md) |
+| Show an answer, what a handle holds | [query.md](query.md) |
 | Write, and forms | [mutation.md](mutation.md) |
 | Live data | [subscription.md](subscription.md) |
 | Tokens and sign-out | [auth.md](auth.md) |
+| Answers by name, `:query-id` | [by-name.md](by-name.md) |
 | Status, reconnects, pings | [connection.md](connection.md) |
 | Error texts and symptoms | [troubleshooting.md](troubleshooting.md) |

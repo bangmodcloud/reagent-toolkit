@@ -5,7 +5,7 @@
    another record or another user is asked for would be read as the answer to that.
 
    A slot is the vector [api-name query-name], or [api-name query-name id] for a caller that
-   passes :query-id and so has a slot of its own.
+   passes :query-id and so has a slot of its own. What `execute` returns is the id of its slot.
 
    `auth` is what the auth provider returned, `{:token :user-id}`, or nil when the app has not
    registered one.")

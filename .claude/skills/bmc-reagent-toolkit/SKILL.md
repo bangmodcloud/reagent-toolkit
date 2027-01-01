@@ -53,10 +53,11 @@ files describe the first one that has it. Paths are relative to this file.
 ## GraphQL: `bangmod.graphql-api.core`
 
 - [Declare an API: spec, options, what the server needs](ref/graphql-api/spec.md)
-- [Show the answer of a query: a shared list, one record, retry, refresh](ref/graphql-api/query.md)
+- [Show the answer of a query: loading, error, retry, refresh, a search](ref/graphql-api/query.md)
 - [Send a mutation and read its own result, also from a form](ref/graphql-api/mutation.md)
 - [Show live data from a subscription](ref/graphql-api/subscription.md)
 - [Tokens, a change of user and sign-out](ref/graphql-api/auth.md)
+- [One answer that views far apart read by its name, and `:query-id`](ref/graphql-api/by-name.md)
 - [Websocket status, reconnects and pings](ref/graphql-api/connection.md)
 - [Every call and what it returns](ref/graphql-api/api.md)
 - [GraphQL error texts and symptoms](ref/graphql-api/troubleshooting.md)

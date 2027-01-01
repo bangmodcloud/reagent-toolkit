@@ -8,38 +8,45 @@ the query.
 
 | Symptom or error text | Cause and fix | Read |
 | --- | --- | --- |
-| `Query not found: projects in API: work`, also `Mutation` or `Subscription` | The name is misspelled, it is declared under another type, or `make-api` has not run yet. Call it at startup, before the first render. | [spec.md](spec.md) |
-| `No protocol method IDeref.-deref defined for type null` in a view | `get-data-reaction` returned nil, because the name is not declared or `make-api` has not run yet. | [spec.md](spec.md) |
-| `… has :fn-args. Only the query itself can take arguments.` | A field below the top has arguments. Move them to the query, or declare another query. | [spec.md](spec.md) |
-| `… has :alias-of. Only the query itself can have an alias.` | The alias is on a field. Put it on the query. | [spec.md](spec.md) |
+| `Query, mutation or subscription not found: projects in API: work`, and similar | The name is misspelled, it is declared under another type, or the namespace with `defapi` is not loaded. Require it from the startup namespace. | [spec.md](spec.md) |
+| `… is a subscription, and the API has no websocket.` | Add `:ws` to the options of `defapi`. | [spec.md](spec.md) |
+| `… has :fn-args. Only the query itself can take arguments.`, also `:alias-of` and `:timeout` | The option is on a field below the top. Move it to the query, or declare another query. | [spec.md](spec.md) |
 | `… has an odd number of items in :fn-args` | An argument has no type. | [spec.md](spec.md) |
 | `Query spec must be a collection` | A bare keyword stands where a vector belongs. Write `[:version]`, and fields as `[:_props :id]`. | [spec.md](spec.md) |
 | `… is not a valid HTTP header field name` | A header name in `:impl` is a keyword. Use a string. | [spec.md](spec.md) |
 | The server reports a syntax error | A name in the spec has a hyphen. Use the server's camelCase name. | [spec.md](spec.md) |
-| Requests go to the address of the page, and answers are its HTML | An event replaced app-db after `make-api`. Run it before, and keep `:re-graph`. | [spec.md](spec.md) |
-| `(:data answer)` is nil, and the answer is a string | The server did not answer with `application/json`. Set the `Accept` header in `:impl`. | [spec.md](spec.md) |
+| `The server did not send a GraphQL answer.` | The answer is not `application/json`: set the `Accept` header in `:impl`. Or an event replaced app-db, and requests go to the address of the page: run it before the first call, and keep `:re-graph`. | [spec.md](spec.md) |
+| `The server did not answer in time.` | The status is -1. Nothing came within the `:timeout` of the spec, or the websocket dropped meanwhile. A mutation may have been done. | [mutation.md](mutation.md) |
 | The websocket is never ready: `Sent non-empty 'Sec-WebSocket-Protocol' header but no response was received` | The server speaks only `graphql-transport-ws`. It must offer the older `graphql-ws` subprotocol. | [spec.md](spec.md) |
-| Two websockets are open, or old ones stay after a hot reload | `make-api` ran twice for one name. Call it once, not in an after-load hook. | [spec.md](spec.md) |
-| A subscription stays on "Loading…" without an error | The API has no `:ws`, the server pushes nothing when a subscription starts, `clear-cache!` or `clear-subscription!` ran while the view was on the page, or a view before it ended a **shared** subscription in its `finally`. With `:query-id`, `get-data-reaction` may lack the same `opts`. | [subscription.md](subscription.md) |
-| `start` and `stop` messages go out without end, and the page is slow | Two components subscribe to one shared name in the render body, with different variables, or the variables differ on every render. Give each a `:query-id` and subscribe in `with-let`. | [subscription.md](subscription.md) |
-| The view keeps showing the first ID | The bindings of `with-let` run once. Key the component, `^{:key id} [live-project id]`. The same holds for a query. | [subscription.md](subscription.md) |
-| A view shows the record of another view | Both subscribe with the same `:query-id` and different variables. Put every variable except `:accessToken` into the id. | [subscription.md](subscription.md) |
-| Two views show the same record although each passes a `:query-id` | The id is nil, so both use the shared slot. Write a vector, `[:project id]`. | [subscription.md](subscription.md) |
-| A subscription goes on after its page is gone | `graphql-subscribe` with an id ran more often than `graphql-unsubscribe`: in the render body, in a handler, or without a `finally`. A shared one always goes on until `clear-subscription!`. | [subscription.md](subscription.md) |
-| A request goes out on every render | `graphql-query` is in the render body. Move it into a `with-let` binding. | [query.md](query.md) |
-| A page shows another record for a moment, or for good | It reads the shared slot of a query with variables. Read the channel of its own call. | [query.md](query.md) |
-| A form or button stays busy for good | The channel never delivered: the websocket dropped, or HTTP has no `:timeout`. Wait with `a/alts!` and a timeout. | [mutation.md](mutation.md) |
-| A failed or lost mutation is reported as a success | The code tests `:errors` on nil after a timeout, or the server reports failures inside `:data`. | [mutation.md](mutation.md) |
-| A dialog shows the result of the previous attempt | It reads the slot of the mutation. Use the channel. | [mutation.md](mutation.md) |
-| A list does not change after a mutation | A mutation updates no query. Call `graphql-query` for the list again. | [mutation.md](mutation.md) |
-| Pages flash to "Loading…" when the token is refreshed | The pages mount anew during the refresh, and the token is in their `:query-id` or there is no auth provider. | [auth.md](auth.md) |
-| The server ends a subscription because the token expired | `auth-changed!` is not called after a refresh, there is no auth provider, it returns no `:user-id`, or the variable is not named `:accessToken`. | [auth.md](auth.md) |
-| The next user sees data of the one before | Sign-out left slots or the websocket as they were. Load a page, or follow the three steps. | [auth.md](auth.md) |
-| Live data of the next user is gone after a reconnect | They signed in while pages of the user before were mounted. Run `sign-out!` in between. | [auth.md](auth.md) |
-| A subscription goes out with a nil token after sign-out | A signed-in page is still mounted. Change the session first, and render none of those pages without one. | [auth.md](auth.md) |
+| Two websockets are open, or old ones stay after a hot reload | `make-api` ran twice for one name. Use `defapi`. | [spec.md](spec.md) |
+| A request goes out on every render, and the view stays on "Loading…" | `execute` is in the render body. Move it into a `with-let` binding. | [query.md](query.md) |
+| Retry or a refresh sends a request, but the view does not change | `execute` got the names and made a new handle. Pass it the handle of the view. | [query.md](query.md) |
+| The view keeps showing the first ID | The bindings of `with-let` run once. Key the component, `^{:key id} [project-info id]`. | [query.md](query.md) |
+| A list does not change after a mutation | A mutation updates no query. Execute the handle of the list again. | [mutation.md](mutation.md) |
+| A failed mutation is reported as a success | The code tests `:data`, or the server reports failures inside `:data`. Test `:success?` and those fields. | [mutation.md](mutation.md) |
+| A subscription stays on "Loading…" without an error | The server pushes nothing when a subscription starts, the websocket is not ready, or `clear-cache!` ran while the view was on the page: execute its handle again. | [subscription.md](subscription.md) |
+| A subscription goes on after its page is gone | `unsubscribe!` is missing in the `finally`, or `execute` ran in the render body. | [subscription.md](subscription.md) |
+| `This subscription has ended, because its user has signed out or changed.` | The view stayed mounted while the user changed, and the websocket connected again. Put the user into the `:key` of the root. | [auth.md](auth.md) |
+| The server ends a subscription because the token expired | `auth-changed!` is not called after a refresh, there is no auth provider, it returns no `:user-id`, or the argument is not named `:accessToken`. | [auth.md](auth.md) |
+| The server gets no token, or an old one | There is no auth provider, `:accessToken` is missing in the spec, or `:params` has an old one. Calls by name add none. | [auth.md](auth.md) |
+| The next user sees data of the one before | Sign-out left pages, answers by name or the websocket as they were. Load a page, or follow the steps. | [auth.md](auth.md) |
 | The connection closes after about a minute without traffic | A proxy closes quiet connections. Lower `:ping-interval-seconds`. | [connection.md](connection.md) |
 | `last-close-reaction` is nil although the websocket is down | No connection was ever open. Test `ws-ready-reaction`. | [connection.md](connection.md) |
 | The status turns to "Connecting…" although live data arrives | `reconnect!` ran during an attempt and opened a second websocket, which then closed. Leave several seconds between calls. | [connection.md](connection.md) |
+
+With the calls by name, `graphql-query`, `graphql-subscribe` and `get-data-reaction`, all in
+[by-name.md](by-name.md):
+
+| Symptom or error text | Cause and fix |
+| --- | --- |
+| `No protocol method IDeref.-deref defined for type null` in a view | `get-data-reaction` returned nil: the name is not declared, or the API is not declared yet. |
+| `start` and `stop` messages go out without end, and the page is slow | Two components subscribe to one name in the render body, with different variables. Use `execute`. |
+| A view shows the record of another view | They share one answer: no `:query-id`, a nil id, or an id that lacks a variable. |
+| A page shows another record for a moment, or for good | It reads the answer of a query without an id, which is the one that arrived last. Use `execute`. |
+| A subscription with an id never ends | `graphql-subscribe` ran more often than `graphql-unsubscribe`: in the render body, in a handler, or without a `finally`. |
+| A subscription without an id is gone after a page change | The old page ended it in its `finally`. Leave it out. |
+| A form or button stays busy for good | The channel of `graphql-query` or `graphql-mutate` never delivered. Use `raw-execute`. |
+| Live data of the next user is gone after a reconnect | They signed in while pages of the user before were mounted. Sign out in between. |
 
 ## Rules
 

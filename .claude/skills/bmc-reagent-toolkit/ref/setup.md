@@ -77,12 +77,11 @@ uses.
             [reagent.dom.client :as dom]))
 ```
 
-- **`http/defapi` registers its endpoints when its namespace loads.** A view names an endpoint by
-  keyword, so nothing else pulls that namespace into the build. Require every endpoint namespace
-  from the startup namespace. Otherwise the first call throws
-  `Endpoint not found: detail in API: projects`.
-- **A GraphQL API is different.** `graphql-api/make-api` opens a websocket, so call it in the startup
-  function and not at the top level of a namespace. See [spec.md](graphql-api/spec.md).
+- **`http/defapi` and `graphql-api/defapi` register when their namespace loads.** A view names an
+  endpoint or a query by keyword, so nothing else pulls that namespace into the build. Require every
+  such namespace from the startup namespace. Otherwise the first call throws
+  `Endpoint not found: detail in API: projects`, or
+  `Query, mutation or subscription not found: projects in API: work`.
 - A route table holds its page components, so the namespace of a table requires the pages. A
   page must never require that namespace back. The build would fail with
   `Circular dependency detected`. A page names a route by keyword through `router/url-for` and

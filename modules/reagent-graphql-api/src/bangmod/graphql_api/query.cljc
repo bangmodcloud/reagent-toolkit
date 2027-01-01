@@ -16,6 +16,7 @@
      :fn-args  - its variables, each a name followed by its GraphQL type
      :alias-of - the server's name for it, when this query is a second one for the same field:
                  `:colleague {:alias-of :user}` asks for `colleague: user(…)`
+     :timeout  - how long `execute` and `raw-execute` wait for its answer, in ms
 
    A mistake in a spec throws here, so `make-api` reports it, and not the server at the first
    call."
@@ -54,6 +55,8 @@
       (mistake! query-name field-name ":fn-args. Only the query itself can take arguments."))
     (when (:alias-of options)
       (mistake! query-name field-name ":alias-of. Only the query itself can have an alias."))
+    (when (:timeout options)
+      (mistake! query-name field-name ":timeout. Only the query itself can have one."))
     (cond
       (= :_props field-name)
       (str/join (map #(str (spaces indent) (name %) "\n") fields))
@@ -99,12 +102,59 @@
   [query-type specs]
   (into {} (map (juxt first #(query-string query-type %))) specs))
 
+(defn call-options
+  "Query name -> what sending it takes besides its text: its `:timeout-ms`, if the spec has one, and
+   whether it has an `:accessToken` argument."
+  [specs]
+  (into {}
+        (map (fn [spec]
+               (let [{:keys [field-name options]} (parse spec)
+                     {:keys [fn-args timeout]}    options]
+                 [field-name {:timeout-ms timeout
+                              :token?     (contains? (set (take-nth 2 fn-args)) :accessToken)}])))
+        specs))
+
+(defn- label
+  "Not `name`, which would fail for the nil of a misspelled binding."
+  [x]
+  (if (keyword? x) (name x) (pr-str x)))
+
+(defn- listed [query-types word]
+  (let [names (map name query-types)]
+    (if (next names)
+      (str (str/join ", " (butlast names)) " " word " " (last names))
+      (first names))))
+
+(defn- not-found! [api-name query-types query-name]
+  (throw (ex-info (str (str/capitalize (listed query-types "or")) " not found: " (label query-name)
+                       " in API: " (label api-name))
+                  {:api-name   api-name
+                   :query-type (if (next query-types) query-types (first query-types))
+                   :query-name query-name})))
+
 (defn ensure-declared
   "Throws unless `queries`, api name -> query type -> query name -> query string, has this one."
   [queries api-name query-type query-name]
   (when-not (get-in queries [api-name query-type query-name])
-    ;; not `name`, which would fail for the nil of a misspelled binding
-    (let [label #(if (keyword? %) (name %) (pr-str %))]
-      (throw (ex-info (str (str/capitalize (name query-type)) " not found: " (label query-name)
-                           " in API: " (label api-name))
-                      {:api-name api-name :query-type query-type :query-name query-name})))))
+    (not-found! api-name [query-type] query-name)))
+
+(def query-types [:query :mutation :subscription])
+
+(defn declared-type
+  "The one of `wanted`, a list of query types, under which `queries` has `query-name`. Throws when
+   there is none, and when there are several, as only the caller knows which one is meant."
+  [queries api-name wanted query-name]
+  (let [types-of (fn [candidates]
+                   (filterv #(get-in queries [api-name % query-name]) candidates))
+        [found & others :as all-found] (types-of wanted)
+        elsewhere (first (types-of query-types))
+        fail!     (fn [& text]
+                    (throw (ex-info (apply str (label query-name) " in API: " (label api-name) text)
+                                    {:api-name api-name :query-name query-name})))]
+    (cond
+      others    (fail! " is declared as a " (listed all-found "and") ". Pass {:type " found
+                       "} to say which one is meant, or rename one of them with :alias-of.")
+      found     found
+      elsewhere (fail! " is a " (name elsewhere) ", not a " (listed wanted "or")
+                       ". Use execute for it.")
+      :else     (not-found! api-name wanted query-name))))

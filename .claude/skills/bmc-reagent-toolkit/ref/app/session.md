@@ -139,8 +139,8 @@ default `:json` response format, so the server must answer 204 or send a JSON bo
   `:id` of `session`: `^{:key (or id "signed-out")} [:main …]`. Keep the header, menus and other
   views of user data inside that element. Close streams owned outside components yourself.
 - Remounting does not clear shared endpoint state. `get-data-reaction` and the app-db mirror
-  still hold the previous user's HTTP answers, and so do the slots of `bangmod.graphql-api`, except
-  those of subscriptions with a `:query-id`. If the app reads those, replace the `navigate!` after a successful logout with
+  still hold the previous user's HTTP answers, and those of `bangmod.graphql-api` its answers by
+  name. If the app reads those, replace the `navigate!` after a successful logout with
   `(js/window.location.assign "/login")`. For GraphQL see [auth.md](../graphql-api/auth.md).
 
 ## Check

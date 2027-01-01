@@ -14,19 +14,28 @@ The other modules are unchanged, so upgrading them needs no code changes.
 - **graphql-api:** a new module, `reagent-graphql-api`, for GraphQL over HTTP and websockets. It
   brings re-frame and [re-graph](https://github.com/oliyh/re-graph), and works with servers that
   speak the older `graphql-ws` subprotocol. See the [guide](docs/graphql-api.md).
-  - `make-api` declares an API. Queries, mutations and subscriptions are written as Clojure data,
-    and it throws for a mistake in one, naming the query and the field.
-  - `graphql-query` and `graphql-mutate` return a channel with the answer to that call.
-    `get-data-reaction` is a reaction of the latest answer, which all components share.
-  - `graphql-subscribe` follows live data. A component calls it once, when it mounts, and
-    `graphql-unsubscribe` when it unmounts. After a lost connection each subscription starts
-    again by itself, once, and its last answer stays on the page.
-  - `:query-id`, in a map before the API name, gives a call an answer of its own beside the shared
-    one: `(graphql-api/graphql-subscribe {:query-id [:stock id]} :shop :stock {:productId id})`.
-    Components can show different records of one subscription side by side. Those with the same id
-    share a subscription, and it ends when the last of them has gone.
-  - `set-auth-provider!` and `auth-changed!` keep the page as it is when the token is refreshed.
-    After a change of user, nothing of the user before is sent again.
+  - It is used like `reagent-http-api`. `defapi` declares an API, and `execute` sends a query, a
+    mutation or a subscription and returns something to deref, in the shape
+    `{:success? true :data …}` or `{:success? false :error …}`. The names, the order of the
+    arguments and `:params` are the same. The guide lists
+    [what differs](docs/graphql-api.md#if-you-know-reagent-http-api).
+  - Each call has an answer of its own, so two components can show two records of one query side by
+    side. `(graphql-api/execute handle)` asks again, and `{:params …}` asks for something else. The
+    variable that a component already holds shows the new answer.
+  - A subscription follows live data until `unsubscribe!`, which ends this one and never another.
+    After a lost connection each subscription starts again by itself, once, and its last data stays
+    on the page.
+  - `raw-execute` returns a channel with the result of one request, for a mutation in a form. It
+    always delivers, after 10 seconds or the `:timeout` in the spec as a failure.
+  - Queries, mutations and subscriptions are written as Clojure data. `defapi` throws for a mistake
+    in one, naming the query and the field.
+  - `set-auth-provider!` adds the token to every query that takes an `:accessToken`, and
+    `auth-changed!` keeps the page as it is when the token is refreshed. After a change of user,
+    nothing of the user before is sent again.
+  - For one answer that many places read by its name there are `graphql-query`, `graphql-mutate`,
+    `graphql-subscribe` and `get-data-reaction`. `{:query-id id}` as the first argument keeps an
+    answer for each record, and counts the components that share its subscription. `make-api` opens
+    the websocket at once.
   - `ws-ready-reaction`, `last-close-reaction` and `online-reaction` show the connection, and
     `reconnect!` opens it at once. Pings keep a quiet websocket open.
 - **docs:** the Claude skill covers the new module in `ref/graphql-api/`.

@@ -73,13 +73,13 @@ hook, so `app` is the place that decides.
 
 ## The order and why
 
-1. Endpoints, before `init!` runs. `http/defapi` registers when its namespace loads, so the
-   startup namespace must require every endpoint namespace. A missing one throws
+1. Endpoints, before `init!` runs. `http/defapi` and `graphql-api/defapi` register when their
+   namespace loads, so the startup namespace must require every such namespace. A missing one throws
    `Endpoint not found` at the first call.
 2. Auth hooks, before the first request. Without the provider the request carries no token.
    Without the unauthorized handler a 401 on the session check shows "Could not check your
    session." instead of the login page. An app with GraphQL calls `graphql-api/set-auth-provider!`
-   and then `graphql-api/make-api` here too, see [auth.md](../graphql-api/auth.md).
+   here too, see [auth.md](../graphql-api/auth.md).
 3. Every route table. With one table per feature, call `router/register-routes` for each.
 4. `router/start!`. It matches the current URL, so a table registered later does not apply to
    the URL the app opened on.
